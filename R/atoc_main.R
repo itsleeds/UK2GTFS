@@ -13,6 +13,12 @@
 #'
 schedule2routes <- function(stop_times, stops, schedule, silent = TRUE, ncores = 1, public_only=TRUE) {
 
+  if (public_only) {
+    filtered <- filter_public_schedules(schedule, stop_times)
+    schedule <- filtered$schedule
+    stop_times <- filtered$stop_times
+  }
+
 
   ### SECTION 1: ###############################################################################
   # make stop_times.txt
