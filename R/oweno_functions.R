@@ -284,6 +284,43 @@ processOneTime <- function(dt, working_timetable, targetField, sourceFieldWtt, s
 
 
 
+# CIF Basic Schedule (BS) Train Status codes representing public passenger
+# services (RSPS5046 / https://wiki.openraildata.com/index.php/CIF_Codes#Train_Status):
+#   B = Bus (Permanent), P = Passenger & Parcels (Permanent), S = Ship (Permanent),
+#   1 = STP Passenger & Parcels, 4 = STP Ship, 5 = STP Bus.
+# Non-public statuses (F = Freight, T = Trip, 2 = STP Freight, 3 = STP Trip) are
+# excluded when public_only = TRUE.
+PUBLIC_TRAIN_STATUS <- c("B", "P", "S", "1", "4", "5")
+
+
+#' Filter CIF schedules and stop_times to public passenger services
+#'
+#' Keeps Basic Schedule (BS) records whose Train Status indicates a public
+#' passenger, bus, or ship service (`PUBLIC_TRAIN_STATUS`), along with any STP
+#' cancellation records (`STP indicator == "C"`, which have a blank Train Status
+#' in CIF) whose `Train UID` matches a kept public schedule. Corresponding
+#' `stop_times` rows are filtered to the retained schedule `rowID`s.
+#'
+#' @param schedule data.frame or data.table of CIF schedules (BS joined with BX)
+#' @param stop_times data.frame or data.table of CIF stop times with `schedule` column
+#' @return named list with filtered `schedule` and `stop_times`
+#' @noRd
+filter_public_schedules <- function(schedule, stop_times) {
+  status <- as.character(schedule$`Train Status`)
+  stp <- as.character(schedule$`STP indicator`)
+
+  is_public <- status %in% PUBLIC_TRAIN_STATUS
+  public_uids <- unique(schedule$`Train UID`[is_public])
+  keep <- is_public | (!is.na(stp) & stp == "C" & schedule$`Train UID` %in% public_uids)
+
+  schedule <- schedule[keep, ]
+  kept_ids <- schedule$rowID
+  stop_times <- stop_times[stop_times$schedule %in% kept_ids, ]
+
+  list(schedule = schedule, stop_times = stop_times)
+}
+
+
 # Process Activity Codes
 process_activity <- function(dt, public_only) {
 

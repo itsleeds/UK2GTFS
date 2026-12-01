@@ -680,6 +680,14 @@ importMCA <- function(file,
   data.table::setnames(BX, "rowID", "rowIDm1")
   schedule <- dplyr::left_join(BS, BX, by = c("rowID" = "rowIDm1"))
 
+  # Exclude non-passenger schedules (e.g. freight/trip) when public_only is TRUE.
+  # Done after cut() above so dropped BS records do not misassign stop_times.
+  if (public_only) {
+    filtered <- filter_public_schedules(schedule, stop_times)
+    schedule <- filtered$schedule
+    stop_times <- filtered$stop_times
+  }
+
   if (full_import) {
     results <- list(stop_times, schedule, TI, TA, TD, AA, CR)
     names(results) <- c("stop_times", "schedule", "TI", "TA", "TD", "AA", "CR")

@@ -29,12 +29,20 @@ jobs:
 
       - name: Test coverage
         run: |
-          covr::codecov(
+          cov <- covr::package_coverage(
             quiet = FALSE,
             clean = FALSE,
             install_path = file.path(normalizePath(Sys.getenv("RUNNER_TEMP"), winslash = "/"), "package")
           )
+          covr::to_cobertura(cov)
         shell: Rscript {0}
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./cobertura.xml
+          fail_ci_if_error: false
 
       - name: Show testthat output
         if: always()
@@ -46,9 +54,6 @@ jobs:
       - name: Upload test results
         if: failure()
         uses: actions/upload-artifact@v7
-        env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
         with:
           name: coverage-test-failures
           path: ${{ runner.temp }}/package
-          slug: ITSleeds/UK2GTFS
