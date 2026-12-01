@@ -101,8 +101,12 @@ download_data <- function(tag_name, data_dir, date){
 #' @noRd
 
 check_data <- function( timeout = 60, default_tag = NULL){
-  # Check date on data repo
+  # Check date on data repo (authenticate with GITHUB_PAT/GITHUB_TOKEN if set
+  # to avoid GitHub's 60 req/hr unauthenticated IP rate limit on CI runners)
+  pat <- Sys.getenv("GITHUB_PAT", unset = Sys.getenv("GITHUB_TOKEN", unset = ""))
+  auth_hdr <- if (nzchar(pat)) httr::add_headers(Authorization = paste("Bearer", pat)) else NULL
   res <- try(httr::GET("https://api.github.com/repos/ITSleeds/UK2GTFS-data/releases",
+                       auth_hdr,
                        httr::timeout(timeout)),
              silent = TRUE)
   status <- "ok"
