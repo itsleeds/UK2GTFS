@@ -765,5 +765,12 @@ transxchange_export <- function(obj,
 #' @noRd
 txc_join_naptan <- function(stops, naptan) {
   stops$stop_id <- as.character(stops$stop_id)
+  if (is.null(naptan)) {
+    stops$stop_code <- NA_character_
+    stops$stop_name <- NA_character_
+    stops$stop_lon <- NA_real_
+    stops$stop_lat <- NA_real_
+    return(stops)
+  }
   dplyr::left_join(stops, naptan, by = "stop_id")
 }

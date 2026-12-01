@@ -17,7 +17,12 @@ update_data <- function( timeout=60 ){
 
   check <- check_data( timeout=timeout )
 
-  if(check$date_package != check$date){
+  if (!identical(check$status, "ok") || is.na(check$date) || is.na(check$tag_name)) {
+    packageStartupMessage("Skipping UK2GTFS data update; keeping existing local data")
+    return(invisible(NULL))
+  }
+
+  if (check$date_package < check$date) {
 
     if (interactive()) {
 
@@ -35,7 +40,7 @@ update_data <- function( timeout=60 ){
 
 
     } else {
-      packageStartupMessage ("Updating internal package data")
+      packageStartupMessage("Updating internal package data")
       download_data(check$tag_name, check$package_location, check$date)
     }
 
@@ -43,6 +48,7 @@ update_data <- function( timeout=60 ){
     packageStartupMessage("Your UK2GTFS data is up to date")
   }
 
+  invisible(NULL)
 }
 
 #' Update the data inside the UK2GTFS package
@@ -75,30 +81,29 @@ download_data <- function(tag_name, package_location, date){
 #' @return TRUE if data is up-to-date or if unable to check
 #' @noRd
 
-check_data <- function( timeout = 60, default_tag = "v0.1.2"){
-  # Try not to hammer the API
-  Sys.sleep(5)
+check_data <- function( timeout = 60, default_tag = NULL){
   # Check date on data repo
-  res = try(httr::GET("https://api.github.com/repos/ITSleeds/UK2GTFS-data/releases",
-                      httr::timeout(timeout)),
-            silent = TRUE)
-  if(inherits(res, "try-error")){
+  res <- try(httr::GET("https://api.github.com/repos/ITSleeds/UK2GTFS-data/releases",
+                       httr::timeout(timeout)),
+             silent = TRUE)
+  status <- "ok"
+  if (inherits(res, "try-error") || httr::status_code(res) != 200L) {
     packageStartupMessage("Unable to check for latest data")
-    date = Sys.time()
-    tag_name = default_tag
+    status <- "error"
+    date <- as.Date(NA)
+    tag_name <- NA_character_
   } else {
-    res = RcppSimdJson::fparse(res$content)
-    date = res$published_at[1]
-    if(is.null(date)){
+    parsed <- try(RcppSimdJson::fparse(res$content), silent = TRUE)
+    if (inherits(parsed, "try-error") || is.null(parsed$published_at) || length(parsed$published_at) == 0L || is.na(parsed$published_at[1])) {
       packageStartupMessage("Unable to check for latest data")
-      date = Sys.time()
-      tag_name = default_tag
+      status <- "error"
+      date <- as.Date(NA)
+      tag_name <- NA_character_
     } else {
-      tag_name = res$tag_name[1]
+      date <- as.Date(parsed$published_at[1])
+      tag_name <- parsed$tag_name[1]
     }
   }
-
-  date = as.Date(date) #make it less sensitive by only comparing date rather than date+time
 
   #Check if date.txt in package; a missing or unreadable file simply means
   #the data has never been downloaded (don't write into the library folder)
@@ -106,15 +111,17 @@ check_data <- function( timeout = 60, default_tag = "v0.1.2"){
   if(file.exists(file.path(package_location, "extdata/date.txt"))){
     date_package <- try(as.Date( readLines(file.path(package_location, "extdata/date.txt")) ),
                         silent = TRUE)
-    if(inherits(date_package, "try-error")){
-      date_package = lubridate::ymd("1970-01-01")
+    if(inherits(date_package, "try-error") || length(date_package) == 0L || is.na(date_package[1])){
+      date_package <- lubridate::ymd("1970-01-01")
+    } else {
+      date_package <- date_package[1]
     }
   } else {
-    date_package = lubridate::ymd("1970-01-01")
+    date_package <- lubridate::ymd("1970-01-01")
   }
 
-  return(list(date_package = date_package, date = date, tag_name = tag_name,
-              package_location = package_location))
+  return(list(status = status, date_package = date_package, date = date,
+              tag_name = tag_name, package_location = package_location))
 }
 
 #' Load a built-in UK2GTFS dataset
