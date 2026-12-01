@@ -51,24 +51,43 @@ update_data <- function( timeout=60 ){
   invisible(NULL)
 }
 
+#' Return the writable cache directory for UK2GTFS external data
+#'
+#' Uses `UK2GTFS_DATA_DIR` if set, otherwise `tools::R_user_dir("UK2GTFS", "cache")`
+#' (CRAN-compliant user cache directory; falls back to `tempdir()` on R < 4.0).
+#' @noRd
+uk2gtfs_data_dir <- function() {
+  env_dir <- Sys.getenv("UK2GTFS_DATA_DIR", unset = "")
+  if (nzchar(env_dir)) {
+    return(env_dir)
+  }
+  if (getRversion() >= "4.0.0") {
+    return(tools::R_user_dir("UK2GTFS", "cache"))
+  }
+  file.path(tempdir(), "UK2GTFS_cache")
+}
+
 #' Update the data inside the UK2GTFS package
 #'
 #' As UK2GTFS has large datasets that update separately to the R package they
-#' are checked and downloaded a package load time
-#'
+#' are downloaded on demand into the user cache directory (`tools::R_user_dir`).
 #' @noRd
-#'
-download_data <- function(tag_name, package_location, date){
+download_data <- function(tag_name, data_dir, date){
 
-  dir.create(file.path(tempdir(),"UK2GTFS_load"))
-  utils::download.file(paste0("https://github.com/ITSLeeds/UK2GTFS-data/releases/download/",
-                       tag_name,"/all.zip"),
-                destfile = file.path(tempdir(),"UK2GTFS_load/all.zip"),
-                mode = "wb")
-  utils::unzip(file.path(tempdir(),"UK2GTFS_load/all.zip"),
-               exdir = file.path(package_location, "extdata"))
-  unlink(file.path(tempdir(),"UK2GTFS_load"), recursive = TRUE)
-  writeLines( as.character(date), file.path(package_location, "extdata/date.txt"))
+  tmp_dir <- file.path(tempdir(), paste0("UK2GTFS_load_", Sys.getpid()))
+  dir.create(tmp_dir, recursive = TRUE, showWarnings = FALSE)
+  on.exit(unlink(tmp_dir, recursive = TRUE), add = TRUE)
+
+  dir.create(data_dir, recursive = TRUE, showWarnings = FALSE)
+  zip_path <- file.path(tmp_dir, "all.zip")
+  utils::download.file(
+    paste0("https://github.com/ITSLeeds/UK2GTFS-data/releases/download/",
+           tag_name, "/all.zip"),
+    destfile = zip_path,
+    mode = "wb"
+  )
+  utils::unzip(zip_path, exdir = data_dir)
+  writeLines(as.character(date), file.path(data_dir, "date.txt"))
 
 }
 
@@ -105,13 +124,13 @@ check_data <- function( timeout = 60, default_tag = NULL){
     }
   }
 
-  #Check if date.txt in package; a missing or unreadable file simply means
-  #the data has never been downloaded (don't write into the library folder)
-  package_location <- system.file(package = "UK2GTFS")
-  if(file.exists(file.path(package_location, "extdata/date.txt"))){
-    date_package <- try(as.Date( readLines(file.path(package_location, "extdata/date.txt")) ),
-                        silent = TRUE)
-    if(inherits(date_package, "try-error") || length(date_package) == 0L || is.na(date_package[1])){
+  # Check if date.txt exists in user cache directory; a missing or unreadable
+  # file simply means the data has never been downloaded.
+  data_dir <- uk2gtfs_data_dir()
+  date_file <- file.path(data_dir, "date.txt")
+  if (file.exists(date_file)) {
+    date_package <- try(as.Date(readLines(date_file)), silent = TRUE)
+    if (inherits(date_package, "try-error") || length(date_package) == 0L || is.na(date_package[1])) {
       date_package <- lubridate::ymd("1970-01-01")
     } else {
       date_package <- date_package[1]
@@ -121,7 +140,7 @@ check_data <- function( timeout = 60, default_tag = NULL){
   }
 
   return(list(status = status, date_package = date_package, date = date,
-              tag_name = tag_name, package_location = package_location))
+              tag_name = tag_name, package_location = data_dir))
 }
 
 #' Load a built-in UK2GTFS dataset
@@ -189,9 +208,22 @@ check_data <- function( timeout = 60, default_tag = NULL){
 
 load_data <- function(type, envir = parent.frame()){
 
-  package_location <- system.file(package = "UK2GTFS")
-  invisible(load(file.path(package_location, "extdata", paste0(type,".rda")),
-                 envir = envir))
+  fname <- paste0(type, ".rda")
+  cache_path <- file.path(uk2gtfs_data_dir(), fname)
+  if (file.exists(cache_path)) {
+    return(invisible(load(cache_path, envir = envir)))
+  }
+
+  pkg_path <- file.path(system.file(package = "UK2GTFS"), "extdata", fname)
+  if (file.exists(pkg_path)) {
+    return(invisible(load(pkg_path, envir = envir)))
+  }
+
+  update_data()
+  if (!file.exists(cache_path)) {
+    stop("UK2GTFS data file '", fname, "' not found. Run update_data() with an internet connection.")
+  }
+  invisible(load(cache_path, envir = envir))
 
 }
 

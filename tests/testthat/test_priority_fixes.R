@@ -117,3 +117,22 @@ test_that("update_data does not download or downgrade when check_data fails or l
     }
   )
 })
+
+test_that("CRAN-safe defaults: no auto-download on load and writable user cache dir", {
+  old_opt <- getOption("UK2GTFS_opt_updateCachedDataOnLibaryLoad")
+  on.exit(options(UK2GTFS_opt_updateCachedDataOnLibaryLoad = old_opt), add = TRUE)
+  options(UK2GTFS_opt_updateCachedDataOnLibaryLoad = NULL)
+  expect_false(UK2GTFS_option_updateCachedDataOnLibaryLoad())
+
+  old_env <- Sys.getenv("UK2GTFS_DATA_DIR", unset = NA_character_)
+  on.exit({
+    if (is.na(old_env)) Sys.unsetenv("UK2GTFS_DATA_DIR") else Sys.setenv(UK2GTFS_DATA_DIR = old_env)
+  }, add = TRUE)
+
+  custom_dir <- file.path(tempdir(), "uk2gtfs_custom_cache")
+  Sys.setenv(UK2GTFS_DATA_DIR = custom_dir)
+  expect_equal(uk2gtfs_data_dir(), custom_dir)
+
+  Sys.unsetenv("UK2GTFS_DATA_DIR")
+  expect_false(identical(uk2gtfs_data_dir(), system.file("extdata", package = "UK2GTFS")))
+})
