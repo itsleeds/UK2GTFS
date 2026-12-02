@@ -5,6 +5,8 @@ Version: 0.4.2
 Authors@R: c(
     person("Malcolm", "Morgan", email = "m.morgan1@leeds.ac.uk", role = c("aut","cre","cph"),
       comment = c(ORCID = "0000-0002-9488-9183")),
+    person("Robin", "Lovelace", email = "r.lovelace@leeds.ac.uk", role = c("aut"),
+      comment = c(ORCID = "0000-0001-5679-6536")),
     person("Adrian", "Schönig", role = c("ctb")),
     person("Owen", "O'Neill", email = "owen@wvr.org.uk", role = c("aut"), 
       comment = c(ORCID = "0009-0008-0595-3042"))
@@ -46,6 +48,7 @@ Imports:
   sf,
   stats,
   tidyr,
+  tools,
   xml2,
   zip
 Suggests:

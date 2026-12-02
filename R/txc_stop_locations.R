@@ -79,9 +79,13 @@ txc_resolve_stop_locations <- function(locs) {
   spread <- merge(locs[!is.na(lon), list(stop_id, lon, lat)],
                   res[, list(stop_id, mlon = txc_lon, mlat = txc_lat)],
                   by = "stop_id")
-  spread <- spread[, list(txc_spread_m = max(
-    txc_distance_m(lon, lat, mlon, mlat))), by = "stop_id"]
-  res <- merge(res, spread, by = "stop_id", all.x = TRUE)
+  if (nrow(spread) > 0L) {
+    spread <- spread[, list(txc_spread_m = max(
+      txc_distance_m(lon, lat, mlon, mlat))), by = "stop_id"]
+    res <- merge(res, spread, by = "stop_id", all.x = TRUE)
+  } else {
+    res$txc_spread_m <- NA_real_
+  }
   as.data.frame(res)
 }
 

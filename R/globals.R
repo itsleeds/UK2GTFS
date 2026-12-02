@@ -128,7 +128,7 @@ UK2GTFS_option_updateCachedDataOnLibaryLoad <- function(value)
 {
   if (missing(value))
   {
-    return( getOption("UK2GTFS_opt_updateCachedDataOnLibaryLoad", default=TRUE) )
+    return( getOption("UK2GTFS_opt_updateCachedDataOnLibaryLoad", default=FALSE) )
   }
   else
   {

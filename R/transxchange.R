@@ -142,9 +142,10 @@ transxchange2gtfs <- function(path_in,
     stop("Unknown value for scotland, can be 'yes' 'no' or 'auto'")
   }
 
-  if (length(path_in) > 1) {
+  is_single_zip <- length(path_in) == 1 && grepl("\\.zip$", path_in, ignore.case = TRUE)
+  if (!is_single_zip) {
     if(!silent){message("Parsing provided xml files")}
-    files <- path_in[substr(path_in, nchar(path_in) - 4 + 1, nchar(path_in)) == ".xml"]
+    files <- path_in[grepl("\\.xml$", path_in, ignore.case = TRUE)]
   } else {
     txc_dir <- file.path(tempdir(), "txc")
     unlink(txc_dir, recursive = TRUE) # clear any data left over from a previous run
