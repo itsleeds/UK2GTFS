@@ -47,7 +47,7 @@ same way: download it once and pass it to the functions that need it, rather
 than re-downloading per call.
 }
 \examples{
-\dontrun{
+\donttest{
 noc <- get_noc()
 # the codes one operator is filed under
 noc[noc$operator_id == noc$operator_id[noc$noc == "ELBG"], ]

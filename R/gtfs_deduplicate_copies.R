@@ -82,11 +82,19 @@
 #' journeys to every higher ranked service it is a copy of.
 #'
 #' @examples
-#' \dontrun{
-#' gtfs <- gtfs_merge(list(gtfs_a, gtfs_b), force = TRUE)
-#' gtfs <- gtfs_deduplicate_copies(gtfs)
+#' gtfs <- list(
+#'   routes = data.frame(route_id = c("R1", "R2"), agency_id = c("A1", "A1"),
+#'     route_short_name = c("1", "1"), route_type = c(3L, 3L),
+#'     stringsAsFactors = FALSE),
+#'   trips = data.frame(route_id = c("R1", "R2"), service_id = c("S1", "S2"),
+#'     trip_id = c("T1", "T2"), stringsAsFactors = FALSE),
+#'   stop_times = data.frame(trip_id = c("T1", "T2"),
+#'     departure_time = c("08:00:00", "08:00:00"),
+#'     stop_id = c("S1", "S1"), stop_sequence = c(1L, 1L),
+#'     stringsAsFactors = FALSE)
+#' )
+#' gtfs <- gtfs_deduplicate_copies(gtfs, quiet = TRUE)
 #' attr(gtfs, "copies_report")
-#' }
 #' @export
 gtfs_deduplicate_copies <- function(gtfs,
                                     min_share = 0.8,

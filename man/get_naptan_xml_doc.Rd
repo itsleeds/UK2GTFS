@@ -26,9 +26,9 @@ For more information on NaPTAN see https://beta-naptan.dft.gov.uk/
 }
 \details{
 TransXchange does not store the location of bus stops, so this
-  functions downloads them from the offical DfT source.
+  functions downloads them from the official DfT source.
 
-  NrStations with multiple tiplocs seem to be represented as multiple natpan nodes,
+  NrStations with multiple tiplocs seem to be represented as multiple NaPTAN nodes,
   with one AnnotatedRailRef per naptan node, despite the schema supporting a multiplicity relationship.
   e.g. stourbridge, clapham junction.
   these can be joined together on the CRS

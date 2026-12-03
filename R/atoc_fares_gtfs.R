@@ -592,7 +592,7 @@ railfares_discount <- function(base, tickets, fares, status) {
 #' @family rail fares
 #' @examples
 #' \dontrun{
-#' gtfs <- atoc2gtfs("ttis123.zip", ncores = 4)
+#' gtfs <- atoc2gtfs("ttis123.zip", ncores = 2)
 #' fares <- atoc_fares_read("RJFAF756.zip")
 #' # GTFS v1: cheapest standard single per station pair
 #' gtfs_v1 <- gtfs_add_railfares(gtfs, fares, fares_version = 1)

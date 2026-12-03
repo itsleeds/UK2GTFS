@@ -42,12 +42,12 @@ So this data is provided in the package.
 
 The ATOC data has inaccurate locations for many tiplocs, this is an improved dataset
 
-"naptan_missing" Bus Stop Locations missing from NapTAN
+"naptan_missing" Bus Stop Locations missing from NaPTAN
 
-A database of bus stops that are missing from the NAPTAN but are known to
-have been used. For some reason the official NAPTAN file is missing a small
+A database of bus stops that are missing from the NaPTAN but are known to
+have been used. For some reason the official NaPTAN file is missing a small
 number of bus stops. This file contains a selection of bus stops that have
-appears in TransXchange files, but are missing in the NAPTAN. The have been
+appeared in TransXChange files, but are missing in NaPTAN. They have been
 assembled from a range of sources and may be of varying quality.
 
 In some cases the name of the Bus Stop has been identified but not the location.

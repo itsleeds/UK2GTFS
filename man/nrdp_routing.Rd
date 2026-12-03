@@ -2,7 +2,7 @@
 % Please edit documentation in R/RailDataPortal.R
 \name{nrdp_routing}
 \alias{nrdp_routing}
-\title{Download routing  from National Rail Data Portal}
+\title{Download routing from National Rail Data Portal}
 \usage{
 nrdp_routing(
   destfile = "routeing.zip",

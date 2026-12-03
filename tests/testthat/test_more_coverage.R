@@ -39,6 +39,22 @@ test_that("UK2GTFS_option functions get and set invisibly", {
 
 
 test_that("load_data loads into the caller's environment, not .GlobalEnv", {
+  tmp_cache <- tempfile("uk2gtfs_cache_")
+  dir.create(tmp_cache, showWarnings = FALSE, recursive = TRUE)
+  old_dir <- Sys.getenv("UK2GTFS_DATA_DIR", unset = NA)
+  Sys.setenv(UK2GTFS_DATA_DIR = tmp_cache)
+  on.exit({
+    if (is.na(old_dir)) {
+      Sys.unsetenv("UK2GTFS_DATA_DIR")
+    } else {
+      Sys.setenv(UK2GTFS_DATA_DIR = old_dir)
+    }
+    unlink(tmp_cache, recursive = TRUE)
+  }, add = TRUE)
+
+  atoc_agency <- data.frame(agency_id = "XX", agency_name = "Test", stringsAsFactors = FALSE)
+  save(atoc_agency, file = file.path(tmp_cache, "atoc_agency.rda"))
+
   f <- function() {
     load_data("atoc_agency")
     exists("atoc_agency", inherits = FALSE)

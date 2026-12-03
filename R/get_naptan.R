@@ -6,7 +6,7 @@
 #' @param naptan_extra data frame of missing stops default uses `naptan_missing`
 #' @return data frame of stop locations
 #' @details TransXchange does not store the location of bus stops, so this
-#'   functions downloads them from the offical DfT source. NaPTAN has some
+#'   functions downloads them from the official DfT source. NaPTAN has some
 #'   missing bus stops which are added by UK2GTFS. See `naptan_missing`
 #'
 #'   Do not use this function for heavy rail use - download in XML format which includes TIPLOC identifiers
@@ -16,18 +16,27 @@
 get_naptan <- function(url = "https://naptan.api.dft.gov.uk/v1/access-nodes?dataFormat=csv",
                        naptan_extra = naptan_missing) {
 
-  load_data("naptan_missing")
+  if (missing(naptan_extra)) {
+    load_data("naptan_missing")
+  }
 
-  temp_folder <- file.path(tempdir(), "temp_naptan")
+  temp_folder <- tempfile("temp_naptan_")
   dir.create(temp_folder, showWarnings = FALSE)
+  on.exit(unlink(temp_folder, recursive = TRUE), add = TRUE)
 
-  tryCatch({
-    utils::download.file(url = url, destfile = file.path(temp_folder, "Stops.csv"),
-                         mode = "wb", quiet = TRUE)
-    naptan <- data.table::fread(file.path(temp_folder, "Stops.csv"))
-  }, finally = {
-    unlink(temp_folder, recursive = TRUE)
+  naptan <- tryCatch({
+    suppressWarnings(
+      utils::download.file(url = url, destfile = file.path(temp_folder, "Stops.csv"),
+                           mode = "wb", quiet = TRUE)
+    )
+    data.table::fread(file.path(temp_folder, "Stops.csv"))
+  }, error = function(e) {
+    message("Unable to download NaPTAN stops: ", conditionMessage(e))
+    NULL
   })
+  if (is.null(naptan)) {
+    return(NULL)
+  }
 
   # clean file
   naptan <- naptan[, c("ATCOCode", "NaptanCode", "CommonName", "Easting", "Northing")]
@@ -87,9 +96,9 @@ get_naptan <- function(url = "https://naptan.api.dft.gov.uk/v1/access-nodes?data
 #' @param method passed to url
 #' @return xml document node
 #' @details TransXchange does not store the location of bus stops, so this
-#'   functions downloads them from the offical DfT source.
+#'   functions downloads them from the official DfT source.
 #'
-#'   NrStations with multiple tiplocs seem to be represented as multiple natpan nodes,
+#'   NrStations with multiple tiplocs seem to be represented as multiple NaPTAN nodes,
 #'   with one AnnotatedRailRef per naptan node, despite the schema supporting a multiplicity relationship.
 #'   e.g. stourbridge, clapham junction.
 #'   these can be joined together on the CRS
@@ -159,10 +168,14 @@ get_naptan_xml_doc <- function(url = "https://naptan.api.dft.gov.uk/v1/access-no
   options(timeout=timeout)
   on.exit(options(timeout = currentTimeout), add = TRUE)
 
-  stream = url(description=url, method=method, open = "rb" )
-  on.exit(close( stream ), add = TRUE)
-
-  doc = xml2::read_xml( stream, options="HUGE" )
+  doc <- tryCatch({
+    stream = url(description = url, method = method, open = "rb")
+    on.exit(close(stream), add = TRUE)
+    xml2::read_xml(stream, options = "HUGE")
+  }, error = function(e) {
+    message("Unable to download NaPTAN XML: ", conditionMessage(e))
+    NULL
+  })
 
 
   #debugging is a lot easier writing to a temp file
