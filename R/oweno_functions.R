@@ -41,9 +41,9 @@ duplicateItems <- function( dt, split_attribute, ncores=1, indexStart=1 )
     #                                 cl = cl)
     # parallel::stopCluster(cl)
     # rm(cl)
-    future::plan(future::multisession, workers = ncores)
+    old_plan <- future::plan(future::multisession, workers = ncores)
+    on.exit(future::plan(old_plan), add = TRUE)
     duplicates <- furrr::future_map(dt_split, duplicate_int)
-    future::plan(future::sequential)
 
   }
 

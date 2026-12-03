@@ -279,9 +279,9 @@ makeCalendar <- function(schedule, ncores = 1) {
     calendar_split <- calendar[, .(list(.SD)), by = `__TEMP__`][,V1]
 
     if (ncores > 1) {
-      future::plan(future::multisession, workers = ncores)
+      old_plan <- future::plan(future::multisession, workers = ncores)
+      on.exit(future::plan(old_plan), add = TRUE)
       res <- furrr::future_map(calendar_split, .f = makeCalendarInner, .progress = TRUE)
-      future::plan(future::sequential)
 
     } else {
       res <- purrr::map(calendar_split, .f = makeCalendarInner, .progress = TRUE)
@@ -448,7 +448,7 @@ clean_activities2 <- function(x, public_only = TRUE) {
 
   if (public_only)
   {
-    utils::data(activity_codes)
+    utils::data(activity_codes, package = "UK2GTFS", envir = environment())
 
     x <- dplyr::left_join(x, activity_codes, by = c("activity"))
     if (anyNA(x$pickup_type)) {

@@ -42,7 +42,7 @@
 #' than re-downloading per call.
 #'
 #' @examples
-#' \dontrun{
+#' \donttest{
 #' noc <- get_noc()
 #' # the codes one operator is filed under
 #' noc[noc$operator_id == noc$operator_id[noc$noc == "ELBG"], ]
@@ -50,18 +50,25 @@
 #' @export
 get_noc <- function(url = "https://www.travelinedata.org.uk/noc/api/1.0/nocrecords.xml",
                     include_ceased = FALSE) {
-  temp_folder <- file.path(tempdir(), "temp_noc")
+  temp_folder <- tempfile("temp_noc_")
   dir.create(temp_folder, showWarnings = FALSE)
+  on.exit(unlink(temp_folder, recursive = TRUE), add = TRUE)
   path <- file.path(temp_folder, "nocrecords.xml")
 
   doc <- tryCatch({
-    utils::download.file(url = url, destfile = path, mode = "wb", quiet = TRUE)
+    suppressWarnings(
+      utils::download.file(url = url, destfile = path, mode = "wb", quiet = TRUE)
+    )
     # The file declares UTF-8 and is not: operator names carry Windows-1252
     # smart quotes, which stop a strict parse dead.
     xml2::read_xml(path, encoding = "WINDOWS-1252")
-  }, finally = {
-    unlink(temp_folder, recursive = TRUE)
+  }, error = function(e) {
+    message("Unable to download NOC database: ", conditionMessage(e))
+    NULL
   })
+  if (is.null(doc)) {
+    return(NULL)
+  }
 
   section <- function(name, fields) {
     node <- xml2::xml_find_first(doc, paste0("./", name))
@@ -158,14 +165,18 @@ noc_normalise_name <- function(x) {
 #' would merge journeys run by different companies.
 #'
 #' @examples
-#' \dontrun{
-#' noc <- get_noc()
-#' # both of these are Stagecoach London, filed twice by TNDS - once under its
-#' # National Operator Code and once under an unresolved local reference
+#' noc <- data.frame(
+#'   noc = c("ELBG", "SCLN"),
+#'   public_name = c("Stagecoach London", "Stagecoach London"),
+#'   licence_name = c("EAST LONDON BUS & COACH COMPANY LIMITED", "STAGECOACH"),
+#'   operator_name = c("East London Bus", "East London Bus"),
+#'   operator_id = c("OP1", "OP1"),
+#'   stringsAsFactors = FALSE
+#' )
+#' # both resolve to the same operator_id
 #' noc_operator_key(c("ELBG", "IF"),
 #'                  c("Stagecoach London",
 #'                    "EAST LONDON BUS & COACH COMPANY LIMITED"), noc)
-#' }
 #' @export
 noc_operator_key <- function(agency_id, agency_name, noc) {
   agency_id <- as.character(agency_id)

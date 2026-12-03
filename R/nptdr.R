@@ -16,7 +16,7 @@ nptdr_archive_year <- function(path) {
 }
 
 
-#' Import Nataional Public Transport Data Repository (NPTDR) data as GTFS
+#' Import National Public Transport Data Repository (NPTDR) data as GTFS
 #'
 #' @details
 #' NPTDR is a UK-wide dataset of timetables, 
@@ -34,7 +34,7 @@ nptdr_archive_year <- function(path) {
 #'   of a GTFS file
 #'
 #' @export
-nptdr2gtfs <- function(path = "D:/OneDrive - University of Leeds/Data/UK2GTFS/NPTDR/October-2006.zip",
+nptdr2gtfs <- function(path,
                        silent = FALSE,
                        n_files = NULL,
                        enhance_stops = TRUE,
@@ -42,7 +42,8 @@ nptdr2gtfs <- function(path = "D:/OneDrive - University of Leeds/Data/UK2GTFS/NP
                        year = nptdr_archive_year(path)){
 
   checkmate::assert_file_exists(path, extension = "zip")
-  dir.create(file.path(tempdir(),"nptdr_temp"))
+  dir.create(file.path(tempdir(), "nptdr_temp"), showWarnings = FALSE)
+  on.exit(unlink(file.path(tempdir(), "nptdr_temp"), recursive = TRUE), add = TRUE)
 
   utils::unzip(path, exdir = file.path(tempdir(),"nptdr_temp"))
 
@@ -693,7 +694,7 @@ nptdr_schedule2routes <- function(stop_times, schedule, exceptions, silent = TRU
   # Convert Activity to pickup_type and drop_off_type
   stop_times$activity[is.na(stop_times$activity) & stop_times$stop_sequence == 1] <- "TB" # No activity specified at start
 
-  utils::data("activity_codes")
+  utils::data("activity_codes", package = "UK2GTFS", envir = environment())
   upoffs <- clean_activities2(stop_times$activity)
   stop_times <- cbind(stop_times, upoffs)
 
@@ -714,7 +715,7 @@ nptdr_schedule2routes <- function(stop_times, schedule, exceptions, silent = TRU
                                       lubridate::ymd("2011-12-31"),
                                       schedule$end_date)
 
-  utils::data(historic_bank_holidays)
+  utils::data(historic_bank_holidays, package = "UK2GTFS", envir = environment())
 
   # build the calendar file
   res <- nptdr_makeCalendar(schedule = schedule,

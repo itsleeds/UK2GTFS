@@ -24,6 +24,8 @@ Useful links:
 
 Authors:
 \itemize{
+  \item Malcolm Morgan \email{m.morgan1@leeds.ac.uk} (\href{https://orcid.org/0000-0002-9488-9183}{ORCID}) [copyright holder]
+  \item Robin Lovelace \email{r.lovelace@leeds.ac.uk} (\href{https://orcid.org/0000-0001-5679-6536}{ORCID})
   \item Owen O'Neill \email{owen@wvr.org.uk} (\href{https://orcid.org/0009-0008-0595-3042}{ORCID})
 }
 

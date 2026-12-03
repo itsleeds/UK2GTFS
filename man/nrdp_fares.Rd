@@ -2,7 +2,7 @@
 % Please edit documentation in R/RailDataPortal.R
 \name{nrdp_fares}
 \alias{nrdp_fares}
-\title{Download Fares  from National Rail Data Portal}
+\title{Download Fares from National Rail Data Portal}
 \usage{
 nrdp_fares(
   destfile = "fares.zip",

@@ -92,6 +92,14 @@ test_that("transxchange2gtfs names its stops before it applies the modes", {
   # conversion raising no such warning is the evidence that the join came
   # first.
   skip_on_cran()
+  skip_if_offline()
+  old_cache <- Sys.getenv("UK2GTFS_DATA_DIR", unset = NA)
+  test_cache <- file.path(tempdir(), "uk2gtfs_test_cache")
+  dir.create(test_cache, showWarnings = FALSE, recursive = TRUE)
+  Sys.setenv(UK2GTFS_DATA_DIR = test_cache)
+  on.exit({
+    if (is.na(old_cache)) Sys.unsetenv("UK2GTFS_DATA_DIR") else Sys.setenv(UK2GTFS_DATA_DIR = old_cache)
+  }, add = TRUE)
   data_path <- file.path(tempdir(), "uk2gtfs_data")
   dir.create(data_path, showWarnings = FALSE)
   skip_if_not(isTRUE(try(dl_example_file(data_path, "transxchange"),
@@ -100,6 +108,8 @@ test_that("transxchange2gtfs names its stops before it applies the modes", {
 
   cal <- get_bank_holidays()
   naptan <- get_naptan()
+  skip_if(is.null(cal) || is.null(naptan),
+          "Online bank holiday or NaPTAN download unavailable")
 
   warnings_seen <- character(0)
   gtfs <- withCallingHandlers(

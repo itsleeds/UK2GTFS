@@ -140,8 +140,31 @@ Expanding the calendars is the expensive step, so it is done only for the
 services of trips that have already matched on every other test.
 }
 \examples{
-\dontrun{
-gtfs <- gtfs_read("feed.zip")
-gtfs <- gtfs_deduplicate(gtfs)
-}
+gtfs <- list(
+  agency = data.frame(agency_id = "A1", agency_name = "One",
+    agency_url = "https://example.com", agency_timezone = "Europe/London",
+    stringsAsFactors = FALSE),
+  stops = data.frame(stop_id = c("S1", "S2"), stop_name = c("s1", "s2"),
+    stop_lat = c(51, 51.01), stop_lon = c(-1, -1.01),
+    stringsAsFactors = FALSE),
+  routes = data.frame(route_id = "R1", agency_id = "A1",
+    route_short_name = "1", route_long_name = "one", route_type = 3L,
+    stringsAsFactors = FALSE),
+  trips = data.frame(route_id = c("R1", "R1"), service_id = c("SV1", "SV1"),
+    trip_id = c("T1", "T2"), stringsAsFactors = FALSE),
+  stop_times = data.frame(trip_id = c("T1", "T1", "T2", "T2"),
+    arrival_time = c("10:00:00", "10:10:00", "10:00:00", "10:10:00"),
+    departure_time = c("10:01:00", "10:11:00", "10:01:00", "10:11:00"),
+    stop_id = c("S1", "S2", "S1", "S2"), stop_sequence = c(1L, 2L, 1L, 2L),
+    stringsAsFactors = FALSE),
+  calendar = data.frame(service_id = "SV1", monday = 1L, tuesday = 1L,
+    wednesday = 1L, thursday = 1L, friday = 1L, saturday = 0L, sunday = 0L,
+    start_date = as.Date("2024-01-01"), end_date = as.Date("2024-01-31"),
+    stringsAsFactors = FALSE),
+  calendar_dates = data.frame(service_id = character(),
+    date = as.Date(character()), exception_type = integer(),
+    stringsAsFactors = FALSE)
+)
+gtfs <- gtfs_deduplicate(gtfs, quiet = TRUE)
+nrow(gtfs$trips)
 }

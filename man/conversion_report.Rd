@@ -56,10 +56,16 @@ A conversion makes many decisions the caller never sees in
   summary, because the attribute does not survive [gtfs_write()].
 }
 \examples{
-\dontrun{
-gtfs <- transxchange2gtfs("region.zip", filter_duplicate_files = TRUE)
-gtfs <- gtfs_deduplicate_copies(gtfs)
+gtfs <- structure(list(), conversion_report = list(
+  settings = data.frame(setting = "ncores", value = "1",
+                        stringsAsFactors = FALSE),
+  files = NULL, failures = NULL, stop_locations = NULL,
+  steps = data.frame(step = "demo", detail = "rows removed", n = 0,
+                     stringsAsFactors = FALSE),
+  copies = NULL
+))
 conversion_report(gtfs)
-write_conversion_report(gtfs, "region_report")
-}
+report_dir <- tempfile("report_")
+write_conversion_report(gtfs, report_dir)
+unlink(report_dir, recursive = TRUE)
 }
