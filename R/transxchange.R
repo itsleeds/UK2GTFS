@@ -246,8 +246,8 @@ transxchange2gtfs <- function(path_in,
     # One worker pool for both passes. Starting it costs a second or two per
     # call, and this used to shut it down between the import and the export
     # and pay for it twice.
-    future::plan(future::multisession, workers = ncores)
-    on.exit(future::plan(future::sequential), add = TRUE)
+    old_plan <- future::plan(future::multisession, workers = ncores)
+    on.exit(future::plan(old_plan), add = TRUE)
 
     import_order <- txc_balance_order(file.size(files), ncores)
     res_all <- furrr::future_map(.x = files[import_order],

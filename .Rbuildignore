@@ -11,7 +11,10 @@
 ^tic\.R$
 ^\.ccache$
 ^\.github$
-inst/exdata/failingexamples
+^inst/extdata/failingexamples$
+^tests/testthat/_problems$
+^tests/testthat/testthat-problems\.rds$
+^vignettes/\.gitignore$
 temp_naptan
 tmp
 ^codecov\.yml$

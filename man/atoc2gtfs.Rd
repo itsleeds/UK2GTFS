@@ -137,7 +137,7 @@ the function will attempt to build shapes.txt from an internal map of the
 rail network.
 }
 \seealso{
-Other main: 
-\code{\link{nr2gtfs}()}
+Other main:
+\code{\link[=nr2gtfs]{nr2gtfs()}}
 }
 \concept{main}

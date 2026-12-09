@@ -159,7 +159,7 @@ fares list read for a different date than \code{travel_date} warns.
 }
 \examples{
 \dontrun{
-gtfs <- atoc2gtfs("ttis123.zip", ncores = 4)
+gtfs <- atoc2gtfs("ttis123.zip", ncores = 2)
 fares <- atoc_fares_read("RJFAF756.zip")
 # GTFS v1: cheapest standard single per station pair
 gtfs_v1 <- gtfs_add_railfares(gtfs, fares, fares_version = 1)
@@ -175,7 +175,7 @@ gtfs_s <- gtfs_add_railfares(gtfs, fares, fares_version = 2,
 }
 }
 \seealso{
-Other rail fares: 
-\code{\link{atoc_fares_read}()}
+Other rail fares:
+\code{\link[=atoc_fares_read]{atoc_fares_read()}}
 }
 \concept{rail fares}

@@ -34,10 +34,9 @@ gtfs_write <- function(gtfs,
   }
  
 
-  # remove any stale files from a previous write before creating the folder,
-  # otherwise they would be included in the new zip
-  unlink(paste0(tempdir(), "/gtfs_temp"), recursive = TRUE)
-  dir.create(paste0(tempdir(), "/gtfs_temp"))
+  tmp_gtfs <- tempfile("gtfs_temp_")
+  dir.create(tmp_gtfs, showWarnings = FALSE, recursive = TRUE)
+  on.exit(unlink(tmp_gtfs, recursive = TRUE), add = TRUE)
 
   for ( tableName in names(gtfs) )
   {
@@ -54,7 +53,7 @@ gtfs_write <- function(gtfs,
 
     if ( !is.null(table) & nrow(table) > 0 )
     {
-      data.table::fwrite(table, file.path(tempdir(), "gtfs_temp", paste0(tableName, ".txt")), row.names = FALSE, quote = quote)
+      data.table::fwrite(table, file.path(tmp_gtfs, paste0(tableName, ".txt")), row.names = FALSE, quote = quote)
     }
   }
 
@@ -69,7 +68,7 @@ gtfs_write <- function(gtfs,
   unlink(part)
   on.exit(unlink(part), add = TRUE)
 
-  zip::zipr(part, list.files(paste0(tempdir(), "/gtfs_temp"), full.names = TRUE), recurse = FALSE)
+  zip::zipr(part, list.files(tmp_gtfs, full.names = TRUE), recurse = FALSE)
 
   # file.rename() does not overwrite an existing file on Windows, so clear the
   # destination first
@@ -79,8 +78,6 @@ gtfs_write <- function(gtfs,
   if (!file.rename(part, dest)) {
     stop("Could not move the new GTFS file into place: ", dest)
   }
-
-  unlink(paste0(tempdir(), "/gtfs_temp"), recursive = TRUE)
 }
 
 

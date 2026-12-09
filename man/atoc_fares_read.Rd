@@ -49,7 +49,7 @@ day), and a date on which no records at all are valid is an error.
 \code{\link[=gtfs_add_railfares]{gtfs_add_railfares()}} to convert to GTFS fare tables,
 \code{\link[=atoc2gtfs]{atoc2gtfs()}} which can do both steps in one go.
 
-Other rail fares: 
-\code{\link{gtfs_add_railfares}()}
+Other rail fares:
+\code{\link[=gtfs_add_railfares]{gtfs_add_railfares()}}
 }
 \concept{rail fares}

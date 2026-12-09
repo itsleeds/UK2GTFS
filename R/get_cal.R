@@ -15,29 +15,37 @@ get_bank_holidays <- function(url_ew = "https://www.gov.uk/bank-holidays/england
                               url_scot = "https://www.gov.uk/bank-holidays/scotland.ics") {
   message(" ")
   message("Scottish holidays are downloaded but not properly supported")
-  dir.create(file.path(tempdir(), "UK2GTFS"))
-  utils::download.file(
-    url = url_ew,
-    destfile = file.path(
-      tempdir(), "UK2GTFS",
-      "bankholidays_EW.ics"
-    ),
-    quiet = TRUE
-  )
-  utils::download.file(
-    url = url_scot,
-    destfile = file.path(
-      tempdir(), "UK2GTFS",
-      "bankholidays_Scot.ics"
-    ),
-    quiet = TRUE
-  )
+  tmp_dir <- tempfile("UK2GTFS_cal_")
+  dir.create(tmp_dir, showWarnings = FALSE, recursive = TRUE)
+  on.exit(unlink(tmp_dir, recursive = TRUE), add = TRUE)
+
+  ok <- tryCatch({
+    suppressWarnings(utils::download.file(
+      url = url_ew,
+      destfile = file.path(tmp_dir, "bankholidays_EW.ics"),
+      mode = "wb",
+      quiet = TRUE
+    ))
+    suppressWarnings(utils::download.file(
+      url = url_scot,
+      destfile = file.path(tmp_dir, "bankholidays_Scot.ics"),
+      mode = "wb",
+      quiet = TRUE
+    ))
+    TRUE
+  }, error = function(e) {
+    message("Unable to download bank holiday calendars: ", conditionMessage(e))
+    FALSE
+  })
+  if (!isTRUE(ok)) {
+    return(NULL)
+  }
   cal_ew <- as.data.frame(calendar::ic_read(file.path(
-    tempdir(), "UK2GTFS",
+    tmp_dir,
     "bankholidays_EW.ics"
   )))
   cal_scot <- as.data.frame(calendar::ic_read(file.path(
-    tempdir(), "UK2GTFS",
+    tmp_dir,
     "bankholidays_Scot.ics"
   )))
   names(cal_ew) <- c("start", "date", "name", "UID", "SEQUENCE", "DTSTAMP")
@@ -82,8 +90,6 @@ get_bank_holidays <- function(url_ew = "https://www.gov.uk/bank-holidays/england
   matched <- cal$name %in% names(rename)
   cal$name[matched] <- rename[cal$name[matched]]
   cal$name[substitute_day & matched] <- paste0(cal$name[substitute_day & matched], "Holiday")
-
-  unlink(file.path(tempdir(), "UK2GTFS"), recursive = TRUE)
 
   return(cal)
 }

@@ -28,6 +28,8 @@ vignettes/*.pdf
 rsconnect/
 #Temport Directory
 vignettes/tmp
+tests/testthat/_problems/
+tests/testthat/testthat-problems.rds
 extras/tmp
 extras/export
 *.alf

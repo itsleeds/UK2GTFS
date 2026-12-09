@@ -167,10 +167,24 @@ test_that("multi-service results are spliced into the list of objects", {
 
 
 test_that("each service of a multi-service file exports to its own route", {
+  cal_stub <- data.frame(
+    name = "ChristmasDay",
+    date = as.Date("2026-12-25"),
+    EnglandWales = TRUE,
+    Scotland = TRUE,
+    stringsAsFactors = FALSE
+  )
+  naptan_stub <- data.frame(
+    stop_id = c("0100BRP90310", "0100BRP90311", "0100BRP90312"),
+    stop_code = c("310", "311", "312"),
+    stop_name = c("Stop 1", "Stop 2", "Stop 3"),
+    stop_lon = c(-2.59, -2.58, -2.57),
+    stop_lat = c(51.45, 51.46, 51.47),
+    stringsAsFactors = FALSE
+  )
   res <- transxchange_import(write_txc(txc_two_services()))
   gtfs <- lapply(res, function(x)
-    UK2GTFS:::transxchange_export(x, cal = get_bank_holidays(),
-                                  naptan = get_naptan()))
+    UK2GTFS:::transxchange_export(x, cal = cal_stub, naptan = naptan_stub))
   gtfs <- gtfs[!vapply(gtfs, is.null, logical(1))]
   expect_length(gtfs, 2L)
 

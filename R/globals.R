@@ -53,7 +53,9 @@ utils::globalVariables(c(
   # gtfs_interpolate_times.R
   'batch', 'tstart', 'tend', 'i.tend',
   # gtfs_merge.R
-  'file_id'
+  'file_id',
+  # gtfs_deduplicate_copies.R
+  'start'
 ))
 
 

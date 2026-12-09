@@ -1,5 +1,26 @@
 # UK2GTFS 0.4.2
 
+## CRAN preparation & modernisation
+
+* Migrated HTTP requests and downloads from `httr` to `httr2` (`check_data()`,
+  `download_data()`, `nrdp_authenticate()`, `nrdp_timetable()`,
+  `nrdp_fares()`, `nrdp_routing()`), with explicit request timeouts and
+  graceful error/warning handling when remote services are unreachable.
+* Added offline `httr2` mocked tests (`test_httr2.R`) and guarded online
+  integration tests with `testthat::skip_on_cran()`, `skip_if_offline()`, and
+  temporary `UK2GTFS_DATA_DIR` isolation so checks never write to user
+  directories.
+* Improved CRAN Repository Policy compliance: ensured `utils::data()` loads
+  into `environment()` rather than `.GlobalEnv`, restored prior
+  `future::plan()` states via `on.exit()`, wrapped network downloads in
+  `tryCatch()` with `mode = "wb"` and informative messages, used isolated
+  temporary directories in `gtfs_write()` and `nptdr2gtfs()`, removed unused
+  global-variable NOTEs, fixed URLs and typos, replaced `\dontrun{}` with
+  runnable synthetic examples where possible, and capped vignette/example
+  examples to `ncores = 2`.
+* Updated CI workflows (added Windows `r: devel` to `check-standard.yaml` and
+  added R-hub v2 workflow `.github/workflows/rhub.yaml`) and `cran-comments.md`.
+
 ## New features
 
 * New `gtfs_deduplicate_copies()` removes one timetable published twice by

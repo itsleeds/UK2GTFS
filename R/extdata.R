@@ -33,9 +33,9 @@ update_data <- function( timeout=60 ){
         packageStartupMessage("Updating internal package data")
         download_data(check$tag_name, check$package_location, check$date)
       } else if (response %in% c("no","n","NO","N")) {
-        cat("You can rerun this check with update_data()")
+        message("You can rerun this check with update_data()")
       } else {
-        cat("Invalid response.\n")
+        message("Invalid response.")
       }
 
 
@@ -80,15 +80,21 @@ download_data <- function(tag_name, data_dir, date){
 
   dir.create(data_dir, recursive = TRUE, showWarnings = FALSE)
   zip_path <- file.path(tmp_dir, "all.zip")
-  utils::download.file(
-    paste0("https://github.com/ITSLeeds/UK2GTFS-data/releases/download/",
-           tag_name, "/all.zip"),
-    destfile = zip_path,
-    mode = "wb"
+  zip_url <- paste0(
+    "https://github.com/ITSLeeds/UK2GTFS-data/releases/download/",
+    tag_name, "/all.zip"
   )
+  req <- httr2::request(zip_url) |>
+    httr2::req_timeout(300) |>
+    httr2::req_error(is_error = function(resp) FALSE)
+  res <- try(httr2::req_perform(req, path = zip_path), silent = TRUE)
+  if (inherits(res, "try-error") || httr2::resp_status(res) != 200L || !file.exists(zip_path)) {
+    packageStartupMessage("Unable to download UK2GTFS data from ", zip_url)
+    return(invisible(FALSE))
+  }
   utils::unzip(zip_path, exdir = data_dir)
   writeLines(as.character(date), file.path(data_dir, "date.txt"))
-
+  invisible(TRUE)
 }
 
 
@@ -104,19 +110,21 @@ check_data <- function( timeout = 60, default_tag = NULL){
   # Check date on data repo (authenticate with GITHUB_PAT/GITHUB_TOKEN if set
   # to avoid GitHub's 60 req/hr unauthenticated IP rate limit on CI runners)
   pat <- Sys.getenv("GITHUB_PAT", unset = Sys.getenv("GITHUB_TOKEN", unset = ""))
-  auth_hdr <- if (nzchar(pat)) httr::add_headers(Authorization = paste("Bearer", pat)) else NULL
-  res <- try(httr::GET("https://api.github.com/repos/ITSleeds/UK2GTFS-data/releases",
-                       auth_hdr,
-                       httr::timeout(timeout)),
-             silent = TRUE)
+  req <- httr2::request("https://api.github.com/repos/ITSleeds/UK2GTFS-data/releases") |>
+    httr2::req_timeout(timeout) |>
+    httr2::req_error(is_error = function(resp) FALSE)
+  if (nzchar(pat)) {
+    req <- httr2::req_headers(req, Authorization = paste("Bearer", pat))
+  }
+  res <- try(httr2::req_perform(req), silent = TRUE)
   status <- "ok"
-  if (inherits(res, "try-error") || httr::status_code(res) != 200L) {
+  if (inherits(res, "try-error") || httr2::resp_status(res) != 200L) {
     packageStartupMessage("Unable to check for latest data")
     status <- "error"
     date <- as.Date(NA)
     tag_name <- NA_character_
   } else {
-    parsed <- try(RcppSimdJson::fparse(res$content), silent = TRUE)
+    parsed <- try(RcppSimdJson::fparse(httr2::resp_body_raw(res)), silent = TRUE)
     if (inherits(parsed, "try-error") || is.null(parsed$published_at) || length(parsed$published_at) == 0L || is.na(parsed$published_at[1])) {
       packageStartupMessage("Unable to check for latest data")
       status <- "error"
@@ -171,12 +179,12 @@ check_data <- function( timeout = 60, default_tag = NULL){
 #'
 #' The ATOC data has inaccurate locations for many tiplocs, this is an improved dataset
 #'
-#' "naptan_missing" Bus Stop Locations missing from NapTAN
+#' "naptan_missing" Bus Stop Locations missing from NaPTAN
 #'
-#' A database of bus stops that are missing from the NAPTAN but are known to
-#' have been used. For some reason the official NAPTAN file is missing a small
+#' A database of bus stops that are missing from the NaPTAN but are known to
+#' have been used. For some reason the official NaPTAN file is missing a small
 #' number of bus stops. This file contains a selection of bus stops that have
-#' appears in TransXchange files, but are missing in the NAPTAN. The have been
+#' appeared in TransXChange files, but are missing in NaPTAN. They have been
 #' assembled from a range of sources and may be of varying quality.
 #'
 #' In some cases the name of the Bus Stop has been identified but not the location.

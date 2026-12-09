@@ -649,15 +649,23 @@ gtfs_trips_per_zone <- function(gtfs,
 
   res <- dplyr::group_by(stop_times, zone_id)
   res <- dplyr::group_split(res)
-  future::plan(future::multisession, workers = ncores)
-  #res <- future.apply::future_lapply(res, internal_trips_per_zone, by_mode, days_tot)
-  res <- furrr::future_map(.x = res,
-                           .f = internal_trips_per_zone,
-                           by_mode = by_mode,
-                           days_tot = days_tot,
-                           time_bands = time_bands,
-                           .progress = TRUE)
-  future::plan(future::sequential)
+  if (ncores > 1) {
+    old_plan <- future::plan(future::multisession, workers = ncores)
+    on.exit(future::plan(old_plan), add = TRUE)
+    res <- furrr::future_map(.x = res,
+                             .f = internal_trips_per_zone,
+                             by_mode = by_mode,
+                             days_tot = days_tot,
+                             time_bands = time_bands,
+                             .progress = TRUE)
+  } else {
+    res <- purrr::map(.x = res,
+                      .f = internal_trips_per_zone,
+                      by_mode = by_mode,
+                      days_tot = days_tot,
+                      time_bands = time_bands,
+                      .progress = TRUE)
+  }
 
 
   res <- dplyr::bind_rows(res)

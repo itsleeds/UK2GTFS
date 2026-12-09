@@ -11,25 +11,29 @@
 #' @export
 
 dl_example_file <- function(path, type = "atoc"){
-  url1 <- "https://github.com/ITSLeeds/UK2GTFS/releases/download/0.002/atoc.zip"
-  url2 <- "https://github.com/ITSLeeds/UK2GTFS/releases/download/0.002/transxchange.zip"
-  url3 <- "https://github.com/itsleeds/UK2GTFS/releases/download/0.002/NPTDR-sample.zip"
-  if(type == "atoc"){
-    utils::download.file(url = url1,
-                         destfile = file.path(path,"atoc.zip"),
-                         quiet = TRUE)
-  } else if(type == "transxchange") {
-    utils::download.file(url = url2,
-                         destfile = file.path(path,"transxchange.zip"),
-                         quiet = TRUE)
-  } else if(type == "nptdr") {
-    utils::download.file(url = url3,
-                         destfile = file.path(path,"nptdr.zip"),
-                         quiet = TRUE)
-  } else {
-    stop("Unknown type of data download: ",type)
+  urls <- c(
+    atoc = "https://github.com/ITSLeeds/UK2GTFS/releases/download/0.002/atoc.zip",
+    transxchange = "https://github.com/ITSLeeds/UK2GTFS/releases/download/0.002/transxchange.zip",
+    nptdr = "https://github.com/itsleeds/UK2GTFS/releases/download/0.002/NPTDR-sample.zip"
+  )
+  files <- c(atoc = "atoc.zip", transxchange = "transxchange.zip", nptdr = "nptdr.zip")
+  if (!type %in% names(urls)) {
+    stop("Unknown type of data download: ", type)
   }
-  return(TRUE)
+  dir.create(path, showWarnings = FALSE, recursive = TRUE)
+  res <- tryCatch({
+    suppressWarnings(
+      utils::download.file(url = urls[[type]],
+                           destfile = file.path(path, files[[type]]),
+                           mode = "wb",
+                           quiet = TRUE)
+    )
+    TRUE
+  }, error = function(e) {
+    message("Unable to download ", type, " example file: ", conditionMessage(e))
+    FALSE
+  })
+  return(res)
 }
 
 

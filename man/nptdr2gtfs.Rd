@@ -2,10 +2,10 @@
 % Please edit documentation in R/nptdr.R
 \name{nptdr2gtfs}
 \alias{nptdr2gtfs}
-\title{Import Nataional Public Transport Data Repository (NPTDR) data as GTFS}
+\title{Import National Public Transport Data Repository (NPTDR) data as GTFS}
 \usage{
 nptdr2gtfs(
-  path = "D:/OneDrive - University of Leeds/Data/UK2GTFS/NPTDR/October-2006.zip",
+  path,
   silent = FALSE,
   n_files = NULL,
   enhance_stops = TRUE,
@@ -31,7 +31,7 @@ A gtfs object: a named list of data frames representing the tables
   of a GTFS file
 }
 \description{
-Import Nataional Public Transport Data Repository (NPTDR) data as GTFS
+Import National Public Transport Data Repository (NPTDR) data as GTFS
 }
 \details{
 NPTDR is a UK-wide dataset of timetables, 

@@ -11,7 +11,6 @@ Authors@R: c(
     person("Owen", "O'Neill", email = "owen@wvr.org.uk", role = c("aut"), 
       comment = c(ORCID = "0009-0008-0595-3042"))
     )
-Maintainer: Malcolm Morgan <m.morgan1@leeds.ac.uk>
 Description: Convert transport timetable data from the formats used in
     the United Kingdom to the General Transit Feed Specification ('GTFS')
     format. Supports the Common Interface File ('CIF') format used by the
@@ -20,8 +19,8 @@ Description: Convert transport timetable data from the formats used in
     timetables, and the historic National Public Transport Data
     Repository ('NPTDR') archives. Also provides utilities for reading,
     writing, cleaning, subsetting, and merging 'GTFS' files.
-Depends: R (>= 3.5)
-Language: EN-GB
+Depends: R (>= 4.1.0)
+Language: en-GB
 License: GPL-3
 URL: https://github.com/itsleeds/uk2gtfs, https://itsleeds.github.io/UK2GTFS/
 BugReports: https://github.com/itsleeds/uk2gtfs/issues
@@ -38,7 +37,7 @@ Imports:
   future,
   furrr,
   geodist,
-  httr,
+  httr2,
   iotools,
   lubridate,
   purrr (>= 1.0),
@@ -52,10 +51,9 @@ Imports:
   xml2,
   zip
 Suggests:
-    cli,
     covr,
     knitr,
     rmarkdown,
-    testthat
+    testthat (>= 3.2.0)
 VignetteBuilder: knitr
-RoxygenNote: 7.3.3
+Config/roxygen2/version: 8.1.2
