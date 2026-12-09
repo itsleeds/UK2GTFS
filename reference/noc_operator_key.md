@@ -51,12 +51,17 @@ shared operator would merge journeys run by different companies.
 ## Examples
 
 ``` r
-if (FALSE) { # \dontrun{
-noc <- get_noc()
-# both of these are Stagecoach London, filed twice by TNDS - once under its
-# National Operator Code and once under an unresolved local reference
+noc <- data.frame(
+  noc = c("ELBG", "SCLN"),
+  public_name = c("Stagecoach London", "Stagecoach London"),
+  licence_name = c("EAST LONDON BUS & COACH COMPANY LIMITED", "STAGECOACH"),
+  operator_name = c("East London Bus", "East London Bus"),
+  operator_id = c("OP1", "OP1"),
+  stringsAsFactors = FALSE
+)
+# both resolve to the same operator_id
 noc_operator_key(c("ELBG", "IF"),
                  c("Stagecoach London",
                    "EAST LONDON BUS & COACH COMPANY LIMITED"), noc)
-} # }
+#> [1] "\roperator\rOP1" "\roperator\rOP1"
 ```

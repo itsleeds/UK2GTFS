@@ -1,7 +1,7 @@
 # UK2GTFS
 
 [![Coverage
-Status](https://img.shields.io/codecov/c/github/itsleeds/UK2GTFS/master.svg)](https://codecov.io/gh/itsleeds/UK2GTFS)
+Status](https://img.shields.io/codecov/c/github/itsleeds/UK2GTFS/master.svg)](https://app.codecov.io/gh/itsleeds/UK2GTFS)
 
 UK2GTFS is an R package to convert and work with train, tram, bus,
 ferry, and metro timetable data from the unfriendly and difficult to use

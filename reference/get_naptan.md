@@ -30,7 +30,7 @@ data frame of stop locations
 ## Details
 
 TransXchange does not store the location of bus stops, so this functions
-downloads them from the offical DfT source. NaPTAN has some missing bus
+downloads them from the official DfT source. NaPTAN has some missing bus
 stops which are added by UK2GTFS. See \`naptan_missing\`
 
 Do not use this function for heavy rail use - download in XML format

@@ -1,12 +1,12 @@
-# Import Nataional Public Transport Data Repository (NPTDR) data as GTFS
+# Import National Public Transport Data Repository (NPTDR) data as GTFS
 
-Import Nataional Public Transport Data Repository (NPTDR) data as GTFS
+Import National Public Transport Data Repository (NPTDR) data as GTFS
 
 ## Usage
 
 ``` r
 nptdr2gtfs(
-  path = "D:/OneDrive - University of Leeds/Data/UK2GTFS/NPTDR/October-2006.zip",
+  path,
   silent = FALSE,
   n_files = NULL,
   enhance_stops = TRUE,

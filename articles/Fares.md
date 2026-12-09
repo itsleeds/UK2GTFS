@@ -73,7 +73,7 @@ library(UK2GTFS)
 xml_files <- netex_unzip("bodds_fares_archive_20260703.zip", exdir = "C:/nfx")
 
 # 2. Read every file. Reading is CPU-bound, so use several cores.
-netex <- netex_read_fares_multiple(xml_files, ncores = 20)
+netex <- netex_read_fares_multiple(xml_files, ncores = 2)
 
 # Files that could not be parsed are reported, not fatal:
 netex_read_failures(netex)
@@ -125,7 +125,7 @@ line by its public number. Matching is therefore done on:
 
 ``` r
 
-gtfs <- transxchange2gtfs("bodds_timetable_archive.zip", ncores = 20)
+gtfs <- transxchange2gtfs("bodds_timetable_archive.zip", ncores = 2)
 
 # How much of the fares data can we actually attach?
 netex_fares_report(netex, gtfs)
@@ -179,7 +179,7 @@ gtfs_v1 <- netex_fares_from_archive(
   "bodds_fares_archive_20260703.zip",
   gtfs          = gtfs,
   fares_version = 1,
-  ncores        = 20,
+  ncores        = 2,
   trip_type     = "single",
   user_type     = "adult"
 )
@@ -190,7 +190,7 @@ gtfs_v2 <- netex_fares_from_archive(
   "bodds_fares_archive_20260703.zip",
   gtfs          = gtfs,
   fares_version = 2,
-  ncores        = 20
+  ncores        = 2
 )
 gtfs_write(gtfs_v2, "output", name = "gtfs_with_fares_v2")
 ```

@@ -26,6 +26,12 @@ Useful links:
 
 Authors:
 
+- Malcolm Morgan <m.morgan1@leeds.ac.uk>
+  ([ORCID](https://orcid.org/0000-0002-9488-9183)) \[copyright holder\]
+
+- Robin Lovelace <r.lovelace@leeds.ac.uk>
+  ([ORCID](https://orcid.org/0000-0001-5679-6536))
+
 - Owen O'Neill <owen@wvr.org.uk>
   ([ORCID](https://orcid.org/0009-0008-0595-3042))
 

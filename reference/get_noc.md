@@ -75,9 +75,15 @@ it, rather than re-downloading per call.
 ## Examples
 
 ``` r
-if (FALSE) { # \dontrun{
+# \donttest{
 noc <- get_noc()
 # the codes one operator is filed under
 noc[noc$operator_id == noc$operator_id[noc$noc == "ELBG"], ]
-} # }
+#>       noc       public_name                   licence_name operator_id
+#> 3184 ELBG Stagecoach London East London Bus & Coach Co Ltd      136222
+#>                       operator_name division_id           division group_id
+#> 3184 East London Bus & Coach Co Ltd      131856 Stagecoach London,     2411
+#>           group
+#> 3184 Stagecoach
+# }
 ```

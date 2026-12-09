@@ -1,6 +1,6 @@
 # Find fast stops
 
-A varient of gtfs_fast_trips that can detect stops that may be in the
+A variant of gtfs_fast_trips that can detect stops that may be in the
 wrong location
 
 ## Usage

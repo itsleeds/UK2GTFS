@@ -127,9 +127,24 @@ journeys to every higher ranked service it is a copy of.
 ## Examples
 
 ``` r
-if (FALSE) { # \dontrun{
-gtfs <- gtfs_merge(list(gtfs_a, gtfs_b), force = TRUE)
-gtfs <- gtfs_deduplicate_copies(gtfs)
+gtfs <- list(
+  routes = data.frame(route_id = c("R1", "R2"), agency_id = c("A1", "A1"),
+    route_short_name = c("1", "1"), route_type = c(3L, 3L),
+    stringsAsFactors = FALSE),
+  trips = data.frame(route_id = c("R1", "R2"), service_id = c("S1", "S2"),
+    trip_id = c("T1", "T2"), stringsAsFactors = FALSE),
+  stop_times = data.frame(trip_id = c("T1", "T2"),
+    departure_time = c("08:00:00", "08:00:00"),
+    stop_id = c("S1", "S1"), stop_sequence = c(1L, 1L),
+    stringsAsFactors = FALSE)
+)
+gtfs <- gtfs_deduplicate_copies(gtfs, quiet = TRUE)
 attr(gtfs, "copies_report")
-} # }
+#>  [1] line              route_type        kept_routes       kept_agency      
+#>  [5] kept_name         kept_code         kept_start        kept_trips       
+#>  [9] dropped_routes    dropped_agency    dropped_name      dropped_code     
+#> [13] dropped_start     dropped_trips     shared_starts     share_dropped    
+#> [17] share_kept        decided_by        scope             trips_removed    
+#> [21] trips_trimmed     trip_days_removed
+#> <0 rows> (or 0-length row.names)
 ```

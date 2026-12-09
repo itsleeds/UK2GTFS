@@ -45,7 +45,7 @@ registrations but differ in packaging, freshness and coverage.
 
 ### 1. Traveline National Dataset (TNDS)
 
-[Traveline](https://www.travelinedata.org.uk/traveline-open-data/data-reporting/)
+[Traveline](https://www.travelinedata.org.uk/traveline-open-data/data-reporting)
 publishes the *Traveline National Dataset* (TNDS). You must apply for
 free access to their FTP server. The data arrives as zipped folders, one
 per region of Great Britain (for example `EA.zip` for East Anglia,
@@ -96,7 +96,7 @@ In its simplest form:
 library(UK2GTFS)
 
 path_in <- "EA.zip" # a TNDS region zip, or a folder of .xml files
-gtfs <- transxchange2gtfs(path_in = path_in, ncores = 3)
+gtfs <- transxchange2gtfs(path_in = path_in, ncores = 2)
 ```
 
 Key arguments:
@@ -153,7 +153,7 @@ for (f in files) {
     path_in = f,
     cal     = cal,
     naptan  = naptan,
-    ncores  = 3
+    ncores  = 2
   )
   name_out <- gsub(".zip", "", basename(f), fixed = TRUE)
   gtfs_write(gtfs, folder = "path/to/output", name = name_out)
@@ -247,7 +247,7 @@ gtfs <- transxchange2gtfs(
   path_in                = "bods_archive.zip",
   filter_duplicate_files = TRUE,
   filter_date            = as.Date("2024-06-01"), # a date inside the period you care about
-  ncores                 = 3
+  ncores                 = 2
 )
 ```
 

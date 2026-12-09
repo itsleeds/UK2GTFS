@@ -91,7 +91,7 @@ fares](#adding-fares) below. The routeing guide is not used.
 ``` r
 
 path_in <- "myfolder/timetable.zip"
-gtfs <- atoc2gtfs(path_in = path_in, ncores = 3)
+gtfs <- atoc2gtfs(path_in = path_in, ncores = 2)
 ```
 
 ``` r
@@ -126,7 +126,7 @@ The interface is almost identical, but the input is the `.CIF.gz` file:
 
 ``` r
 
-gtfs <- nr2gtfs(path_in = "toc-full.CIF.gz", ncores = 3)
+gtfs <- nr2gtfs(path_in = "toc-full.CIF.gz", ncores = 2)
 gtfs_write(gtfs, folder = "C:/GTFS", name = "gtfs_rail_nr")
 ```
 
@@ -201,7 +201,7 @@ The simplest route is to pass the fares zip straight to
 
 ``` r
 
-gtfs <- atoc2gtfs("myfolder/timetable.zip", ncores = 3,
+gtfs <- atoc2gtfs("myfolder/timetable.zip", ncores = 2,
                   fares = "myfolder/fares.zip",
                   fares_version = 2)
 ```
@@ -263,7 +263,7 @@ in that scenario:
 
 # Fares for a journey departing 08:00 on Monday 3 August,
 # with the ticket bought on 1 July
-gtfs <- atoc2gtfs("myfolder/timetable.zip", ncores = 3,
+gtfs <- atoc2gtfs("myfolder/timetable.zip", ncores = 2,
                   fares = "myfolder/fares.zip",
                   fares_version = 2,
                   fares_travel_date = as.Date("2026-08-03"),
@@ -357,7 +357,7 @@ can build them for you:
 
 ``` r
 
-gtfs <- atoc2gtfs(path_in = path_in, ncores = 3, shapes = TRUE)
+gtfs <- atoc2gtfs(path_in = path_in, ncores = 2, shapes = TRUE)
 ```
 
 With `shapes = TRUE` each heavy-rail service (`route_type = 2`) is
