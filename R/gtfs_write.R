@@ -51,7 +51,7 @@ gtfs_write <- function(gtfs,
 
     table <- formatAttributesToGtfsSchema( table )
 
-    if ( !is.null(table) & nrow(table) > 0 )
+    if ( !is.null(table) && nrow(table) > 0 )
     {
       data.table::fwrite(table, file.path(tmp_gtfs, paste0(tableName, ".txt")), row.names = FALSE, quote = quote)
     }

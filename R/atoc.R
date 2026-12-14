@@ -261,7 +261,14 @@ atoc2gtfs <- function(path_in,
       msn <- importMSN(files[grepl(".msn", files, ignore.case = TRUE)], silent = silent)
       station <- msn[[1]]
     }
-    timetables$transfers <- station2transfers(station = station, flf = flf)
+    tr <- station2transfers(station = station, flf = flf)
+    # station comes from the full MSN file while `stops` has already been
+    # pruned to stops actually served in stop_times; keep only transfers whose
+    # endpoints exist in `stops` so transfers.txt has no dangling references.
+    valid_stops <- unique(stops$stop_id)
+    tr <- tr[tr$from_stop_id %in% valid_stops & tr$to_stop_id %in% valid_stops, , drop = FALSE]
+    rownames(tr) <- NULL
+    timetables$transfers <- tr
   }
  
 
