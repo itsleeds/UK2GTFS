@@ -224,6 +224,11 @@ strip_whitespace <- function(dt) {
 
 
 process_times <- function(dt, working_timetable) {
+  if (nrow(dt) == 0L) {
+    data.table::set(dt, j = "Arrival Time", value = character(0))
+    data.table::set(dt, j = "Departure Time", value = character(0))
+    return(dt)
+  }
 
   dt = processOneTime(dt, working_timetable, "Arrival Time", "Scheduled Arrival Time", "Public Arrival Time")
   dt = processOneTime(dt, working_timetable, "Departure Time", "Scheduled Departure Time", "Public Departure Time")
@@ -310,8 +315,10 @@ filter_public_schedules <- function(schedule, stop_times) {
   stp <- as.character(schedule$`STP indicator`)
 
   is_public <- status %in% PUBLIC_TRAIN_STATUS
-  public_uids <- unique(schedule$`Train UID`[is_public])
-  keep <- is_public | (!is.na(stp) & stp == "C" & schedule$`Train UID` %in% public_uids)
+  has_stops <- schedule$rowID %in% stop_times$schedule
+  public_uids <- unique(schedule$`Train UID`[is_public & has_stops])
+  keep <- (is_public | (!is.na(stp) & stp == "C")) &
+    (schedule$`Train UID` %in% public_uids)
 
   schedule <- schedule[keep, ]
   kept_ids <- schedule$rowID
@@ -323,6 +330,9 @@ filter_public_schedules <- function(schedule, stop_times) {
 
 # Process Activity Codes
 process_activity <- function(dt, public_only) {
+  if (nrow(dt) == 0L) {
+    return(dt)
+  }
 
   #  if ( any( 12 != nchar(dt$Activity) ) )
   #  {

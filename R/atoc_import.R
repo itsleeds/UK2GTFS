@@ -304,9 +304,10 @@ strip_whitespace_df <- function(df) {
 #' Import the .mca file
 #'
 #' @details
-#' Imports the .mca file and returns data.frame
+#' Imports the .mca file (fixed-width CIF or Network Rail JSON timetable) and
+#' returns a list of data tables.
 #'
-#' @param file Path to .mca file
+#' @param file Path to .mca (CIF or Network Rail JSON, plain or .gz) file
 #' @param silent logical, should messages be displayed
 #' @param ncores number of cores to use when parallel processing
 #' @param full_import import all data, default FALSE
@@ -331,6 +332,21 @@ importMCA <- function(file,
     con = file,
     n = -1
   )
+  non_empty <- raw[nzchar(trimws(raw))]
+  if (length(non_empty) == 0L) {
+    stop("No records found in input file: ", file)
+  }
+  if (is_cif_json_lines(non_empty)) {
+    return(importMCA_json(
+      raw = non_empty,
+      silent = silent,
+      ncores = ncores,
+      full_import = full_import,
+      working_timetable = working_timetable,
+      public_only = public_only
+    ))
+  }
+
   types <- substr(raw, 1, 2)
   rowIds <- seq(from = 1, to = length(types))
 
@@ -343,6 +359,9 @@ importMCA <- function(file,
     message(paste0(Sys.time(), " importing Basic Schedule"))
   }
   BS <- raw[types == "BS"]
+  if (length(BS) == 0L) {
+    stop("No Basic Schedule (BS) records found in CIF file: ", file)
+  }
   BS <- iotools::dstrfw(
     x = BS,
     col_types = rep("character", 26),
