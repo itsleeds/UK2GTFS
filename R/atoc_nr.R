@@ -2,7 +2,8 @@
 #'
 #' Convert ATOC CIF files from Network Rail to GTFS
 #'
-#' @param path_in Character, path to Network Rail ATOC file e.g."C:/input/toc-full.CIF.gz"
+#' @param path_in Character, path (or character vector of paths, processed
+#'   sequentially) to Network Rail ATOC file(s) e.g. "C:/input/toc-full.CIF.gz"
 #' @param silent Logical, should progress messages be suppressed (default TRUE)
 #' @param ncores Numeric, When parallel processing how many cores to use
 #'   (default 1)
@@ -43,7 +44,7 @@ nr2gtfs <- function(path_in,
                       working_timetable = FALSE,
                       public_only = TRUE) {
   # checkmate
-  checkmate::assert_character(path_in, len = 1)
+  checkmate::assert_character(path_in, min.len = 1)
   checkmate::assert_file_exists(path_in)
   checkmate::assert_logical(silent)
   checkmate::assert_numeric(ncores, lower = 1)
@@ -57,8 +58,8 @@ nr2gtfs <- function(path_in,
 
   stops = getCachedLocationData( locations )
 
-  # Is input a zip or a folder
-  if (!grepl(".gz", path_in)) {
+  # Is input a gz file (or vector of gz files)
+  if (!all(grepl(".gz", path_in, ignore.case = TRUE))) {
     stop("path_in is not a .gz file")
   }
 
@@ -83,6 +84,10 @@ nr2gtfs <- function(path_in,
     "Arrival Time", "Departure Time", "Location", "stop_sequence", "Activity", "rowID", "schedule")]
   names(stop_times) <- c(
     "arrival_time", "departure_time", "stop_id", "stop_sequence", "Activity", "rowID", "schedule")
+
+  if (nrow(stop_times) == 0L) {
+    stop("No active schedules or stop_times found in input data.")
+  }
 
   # remove any unused stops
   stops <- stops[stops$stop_id %in% stop_times$stop_id, ]

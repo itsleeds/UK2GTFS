@@ -87,7 +87,39 @@ schedule2routes <- function(stop_times, stops, schedule, silent = TRUE, ncores =
 
   ### SECTION 3: ###############################################################################
 
-  calendar$trip_id <- 1:nrow(calendar)
+  if (nrow(calendar) == 0L) {
+    empty_routes <- data.frame(
+      route_id = integer(),
+      agency_id = character(),
+      route_short_name = character(),
+      route_long_name = character(),
+      route_type = numeric(),
+      train_category = character(),
+      stringsAsFactors = FALSE
+    )
+    empty_stop_times <- data.table::data.table(
+      trip_id = integer(),
+      arrival_time = character(),
+      departure_time = character(),
+      stop_id = character(),
+      stop_sequence = integer(),
+      pickup_type = numeric(),
+      drop_off_type = numeric()
+    )
+    empty_trips <- data.table::data.table(
+      trip_id = integer(),
+      route_id = integer(),
+      service_id = character(),
+      trip_short_name = character(),
+      power_type = character()
+    )
+    empty_calendar <- calendar[, c("service_id", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "start_date", "end_date")]
+    timetables <- list(empty_calendar, cancellation_dates, empty_routes, empty_stop_times, empty_trips)
+    names(timetables) <- c("calendar", "calendar_dates", "routes", "stop_times", "trips")
+    return(timetables)
+  }
+
+  calendar$trip_id <- seq_len(nrow(calendar))
   # calendar$service_id = 1:nrow(calendar)
 
 
@@ -141,7 +173,7 @@ schedule2routes <- function(stop_times, stops, schedule, silent = TRUE, ncores =
 
   routes <- dplyr::group_by(routes, `ATOC Code`, route_long_name, route_short_name, `Train Category`, route_type )
   routes <- dplyr::summarise(routes)
-  routes$route_id <- 1:nrow(routes)
+  routes$route_id <- seq_len(nrow(routes))
 
   #join route_id back into trip table
   trips <- dplyr::left_join(trips, routes, by = c("ATOC Code", "route_long_name", "route_short_name", "Train Category", "route_type"))

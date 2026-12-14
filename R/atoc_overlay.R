@@ -381,6 +381,7 @@ makeReplicationDates <- function(cal, startDayNum, endDayNum){
 #'
 makeAllOneDay <- function( cal )
 {
+  cal <- cal[!is.na(cal$start_date) & !is.na(cal$end_date) & !is.na(cal$Days), ]
   duration <- cal$end_date - cal$start_date + 1L
 
   if ( 0L==nrow(cal) || all(1L == duration))

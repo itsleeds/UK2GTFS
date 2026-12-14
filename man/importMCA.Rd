@@ -14,7 +14,8 @@ importMCA(
 )
 }
 \arguments{
-\item{file}{Path to .mca file}
+\item{file}{Path (or character vector of paths, processed sequentially) to
+.mca / .cif file(s)}
 
 \item{silent}{logical, should messages be displayed}
 
