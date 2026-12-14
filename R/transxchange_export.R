@@ -52,6 +52,11 @@ transxchange_export <- function(obj,
     }
   }
 
+  if (length(ServicedOrganisations) == 1 && is.atomic(ServicedOrganisations) &&
+      is.na(ServicedOrganisations)) {
+    ServicedOrganisations <- NULL
+  }
+
   if(inherits(ServicedOrganisations, "data.frame")){
     if(nrow(ServicedOrganisations) == 0){
       ServicedOrganisations <- NULL
@@ -82,6 +87,9 @@ transxchange_export <- function(obj,
 
   }
   VehicleJourneys <- VehicleJourneys[!is.na(VehicleJourneys$JourneyPatternRef), ]
+  if (nrow(VehicleJourneys) == 0) {
+    return(NULL)
+  }
   Services_main$StartDate <- as.Date(Services_main$StartDate)
   Services_main$EndDate <- as.Date(Services_main$EndDate)
 
@@ -106,9 +114,9 @@ transxchange_export <- function(obj,
 
     # CHeck for servide day of operation or non-operation
     vj_so_do <- vj_so[, c("VehicleJourneyCode", "ServicedDaysOfOperation","ServicedDaysOfOperationType")]
-    vj_so_do <- vj_so_do[!is.na(vj_so_do$ServicedDaysOfOperation), ]
+    vj_so_do <- unique(vj_so_do[!is.na(vj_so_do$ServicedDaysOfOperation), ])
     vj_so_no <- vj_so[, c("VehicleJourneyCode", "ServicedDaysOfNonOperation","ServicedDaysOfNonOperationType")]
-    vj_so_no <- vj_so_no[!is.na(vj_so_no$ServicedDaysOfNonOperation), ]
+    vj_so_no <- unique(vj_so_no[!is.na(vj_so_no$ServicedDaysOfNonOperation), ])
 
     # Check that orgnisations don't have both holidays and wordays in the same row
     ServicedOrganisations_work <- ServicedOrganisations[,c("OrganisationCode",
@@ -123,6 +131,10 @@ transxchange_export <- function(obj,
     ServicedOrganisations_hol$Type <- "Holidays"
 
     ServicedOrganisations <- rbind(ServicedOrganisations_work, ServicedOrganisations_hol)
+    ServicedOrganisations$StartDate[is.na(ServicedOrganisations$StartDate)] <-
+      ServicedOrganisations$EndDate[is.na(ServicedOrganisations$StartDate)]
+    ServicedOrganisations$EndDate[is.na(ServicedOrganisations$EndDate)] <-
+      ServicedOrganisations$StartDate[is.na(ServicedOrganisations$EndDate)]
     ServicedOrganisations <- ServicedOrganisations[!is.na(ServicedOrganisations$StartDate),]
 
     if(nrow(vj_so_do) > 0){
@@ -139,7 +151,8 @@ transxchange_export <- function(obj,
     if(nrow(vj_so_no) > 0){
       vj_so_no <- dplyr::left_join(vj_so_no, ServicedOrganisations,
                                    by = c("ServicedDaysOfNonOperation" = "OrganisationCode",
-                                          "ServicedDaysOfNonOperationType" = "Type"))
+                                          "ServicedDaysOfNonOperationType" = "Type"),
+                                   relationship = "many-to-many")
       vj_so_no <- vj_so_no[,c("VehicleJourneyCode", "StartDate", "EndDate")]
       vj_so_no <- vj_so_no[!is.na(vj_so_no$StartDate),]
     } else {
@@ -410,7 +423,7 @@ transxchange_export <- function(obj,
   }
 
   for (j in seq(1, nrow(agency))) {
-    if (agency$agency_id[j] == "O1") {
+    if (!is.na(agency$agency_id[j]) && agency$agency_id[j] == "O1") {
       aid <- name2id(agency$agency_name[j])
       agency$agency_id[j] <- aid
       routes$agency_id[routes$agency_id == "O1"] <- aid
@@ -444,18 +457,23 @@ transxchange_export <- function(obj,
   if (inherits(VehicleJourneys_exclude,"data.frame")) {
     # Yes - Build Exclusions
 
-    VehicleJourneys_exclude <- VehicleJourneys_exclude[VehicleJourneys_exclude$StartDate <= VehicleJourneys_exclude$EndDate,]
-    # Split Exclusions by Vehicle Jounrey
-    trip_exc <- split(VehicleJourneys_exclude, VehicleJourneys_exclude$VehicleJourneyCode)
-    trip_split <- split(trips, trips$trip_id)
-    trip_split <- lapply(trip_split, exclude_trips, trip_exc = trip_exc)
-    trip_split <- trip_split[vapply(trip_split,
-                                    function(x){nrow(x) > 0},
-                                    FUN.VALUE = TRUE, USE.NAMES = FALSE)]
-    trips <- dplyr::bind_rows(trip_split)
-    if(nrow(trips) == 0){
-      # Total Exclusion
-      return(NULL)
+    VehicleJourneys_exclude <- VehicleJourneys_exclude[
+      !is.na(VehicleJourneys_exclude$StartDate) &
+      !is.na(VehicleJourneys_exclude$EndDate) &
+      VehicleJourneys_exclude$StartDate <= VehicleJourneys_exclude$EndDate, ]
+    if (nrow(VehicleJourneys_exclude) > 0) {
+      # Split Exclusions by Vehicle Jounrey
+      trip_exc <- split(VehicleJourneys_exclude, VehicleJourneys_exclude$VehicleJourneyCode)
+      trip_split <- split(trips, trips$trip_id)
+      trip_split <- lapply(trip_split, exclude_trips, trip_exc = trip_exc)
+      trip_split <- trip_split[vapply(trip_split,
+                                      function(x){nrow(x) > 0},
+                                      FUN.VALUE = TRUE, USE.NAMES = FALSE)]
+      trips <- dplyr::bind_rows(trip_split)
+      if(nrow(trips) == 0){
+        # Total Exclusion
+        return(NULL)
+      }
     }
   }
 
@@ -465,7 +483,9 @@ transxchange_export <- function(obj,
   # calendar rather than adding to it - see include_trips().
   if (inherits(VehicleJourneys_so_include,"data.frame")) {
     VehicleJourneys_so_include <- VehicleJourneys_so_include[
-      VehicleJourneys_so_include$StartDate <= VehicleJourneys_so_include$EndDate,]
+      !is.na(VehicleJourneys_so_include$StartDate) &
+      !is.na(VehicleJourneys_so_include$EndDate) &
+      VehicleJourneys_so_include$StartDate <= VehicleJourneys_so_include$EndDate, ]
     if (nrow(VehicleJourneys_so_include) > 0) {
       if (!"exclude_days" %in% names(trips)) {
         trips$exclude_days <- NA
@@ -581,7 +601,7 @@ transxchange_export <- function(obj,
 
     bank_holidays <- bank_holidays[!is.na(bank_holidays$date), ]
   } else {
-    bank_holidays <- cal
+    bank_holidays <- NULL
   }
 
 
