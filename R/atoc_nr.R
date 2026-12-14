@@ -1,8 +1,9 @@
 #' ATOC to GTFS (Network Rail Version)
 #'
-#' Convert ATOC CIF files from Network Rail to GTFS
+#' Convert ATOC CIF or Network Rail JSON timetable files to GTFS
 #'
-#' @param path_in Character, path to Network Rail ATOC file e.g."C:/input/toc-full.CIF.gz"
+#' @param path_in Character, path to Network Rail timetable file (fixed-width
+#'   CIF `.CIF.gz` or Network Rail JSON `toc-full.gz`)
 #' @param silent Logical, should progress messages be suppressed (default TRUE)
 #' @param ncores Numeric, When parallel processing how many cores to use
 #'   (default 1)
@@ -49,6 +50,12 @@ nr2gtfs <- function(path_in,
   checkmate::assert_numeric(ncores, lower = 1)
   checkmate::assert_logical(shapes)
 
+  # Reject RDG/ATOC .zip archives with a helpful message; readLines() handles
+  # both .gz compressed and uncompressed CIF / JSON timetable files.
+  if (grepl("\\.zip$", path_in, ignore.case = TRUE)) {
+    stop("path_in is a .zip file; use atoc2gtfs() for RDG/ATOC zip feeds")
+  }
+
   if (ncores == 1) {
     message(paste0(Sys.time(), " This will take some time, make sure you use 'ncores' to enable multi-core processing"))
   }
@@ -56,11 +63,6 @@ nr2gtfs <- function(path_in,
   agency = getCachedAgencyData( agency )
 
   stops = getCachedLocationData( locations )
-
-  # Is input a zip or a folder
-  if (!grepl(".gz", path_in)) {
-    stop("path_in is not a .gz file")
-  }
 
   # Read In each File
   mca <- importMCA(

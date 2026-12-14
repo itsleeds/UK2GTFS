@@ -16,7 +16,8 @@ nr2gtfs(
 )
 }
 \arguments{
-\item{path_in}{Character, path to Network Rail ATOC file e.g."C:/input/toc-full.CIF.gz"}
+\item{path_in}{Character, path to Network Rail timetable file (fixed-width
+CIF `.CIF.gz` or Network Rail JSON `toc-full.gz`)}
 
 \item{silent}{Logical, should progress messages be suppressed (default TRUE)}
 
@@ -37,7 +38,7 @@ nr2gtfs(
 A gtfs list
 }
 \description{
-Convert ATOC CIF files from Network Rail to GTFS
+Convert ATOC CIF or Network Rail JSON timetable files to GTFS
 }
 \details{
 Locations
