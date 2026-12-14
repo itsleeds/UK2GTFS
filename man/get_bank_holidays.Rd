@@ -6,13 +6,16 @@
 \usage{
 get_bank_holidays(
   url_ew = "https://www.gov.uk/bank-holidays/england-and-wales.ics",
-  url_scot = "https://www.gov.uk/bank-holidays/scotland.ics"
+  url_scot = "https://www.gov.uk/bank-holidays/scotland.ics",
+  url_ni = "https://www.gov.uk/bank-holidays/northern-ireland.ics"
 )
 }
 \arguments{
 \item{url_ew}{url to ics file for England and Wales}
 
 \item{url_scot}{url to ics file for Scotland}
+
+\item{url_ni}{url to ics file for Northern Ireland (or `NULL` to omit)}
 }
 \value{
 data frame

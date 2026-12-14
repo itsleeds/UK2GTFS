@@ -94,7 +94,8 @@ import_stoppoints <- function(StopPoints, full_import = TRUE) {
 import_stop_locations <- function(StopPoints) {
   empty <- data.frame(stop_id = character(0), stop_name = character(0),
                       easting = numeric(0), northing = numeric(0),
-                      lon = numeric(0), lat = numeric(0), form = character(0),
+                      lon = numeric(0), lat = numeric(0),
+                      grid_type = character(0), form = character(0),
                       stringsAsFactors = FALSE)
   if (inherits(StopPoints, "xml_missing")) {
     return(empty)
@@ -119,14 +120,15 @@ import_stop_locations <- function(StopPoints) {
     northing = first_num(paste0(loc, "//d1:Northing")),
     lon = first_num(paste0(loc, "//d1:Longitude")),
     lat = first_num(paste0(loc, "//d1:Latitude")),
+    grid_type = first_text(paste0(loc, "//d1:GridType")),
     form = xml2::xml_name(kids),
     stringsAsFactors = FALSE
   )
-  # A grid reference on the Irish grid is not a British National Grid one.
-  grid <- first_text(paste0(loc, "//d1:GridType"))
-  irish <- !is.na(grid) & grid != "UKOS"
-  res$easting[irish] <- NA
-  res$northing[irish] <- NA
+  # Only keep easting/northing for British National Grid (UKOS), Irish Grid
+  # (IrishOS), or unspecified GridType (resolved in txc_resolve_stop_locations()).
+  other_grid <- !is.na(res$grid_type) & !res$grid_type %in% c("UKOS", "IrishOS")
+  res$easting[other_grid] <- NA
+  res$northing[other_grid] <- NA
   res[!is.na(res$stop_id), ]
 }
 
@@ -242,6 +244,189 @@ import_operators <- function(operators) {
     OperatorID = OperatorID
   )
   return(operators)
+}
+
+#' Import a single `<Service>` node
+#'
+#' Extracts one service's metadata, lines, journey patterns and special-days
+#' sections without running document-wide XPath queries.
+#'
+#' @param svc an `xml_node` for a `<Service>` element
+#' @param full_import logical
+#' @noRd
+import_service_node <- function(svc, full_import = TRUE, ns = xml2::xml_ns(svc)) {
+  ServiceCode <- xml2::xml_text(xml2::xml_find_first(svc, "d1:ServiceCode", ns = ns))
+  Mode <- xml2::xml_text(xml2::xml_find_first(svc, "d1:Mode", ns = ns))
+  Description <- xml2::xml_text(xml2::xml_find_first(svc, "d1:Description", ns = ns))
+  RegisteredOperatorRef <- xml2::xml_text(xml2::xml_find_first(svc, "d1:RegisteredOperatorRef", ns = ns))
+  StartDate <- xml2::xml_text(xml2::xml_find_first(svc, "d1:OperatingPeriod/d1:StartDate", ns = ns))
+  EndDate <- xml2::xml_text(xml2::xml_find_first(svc, "d1:OperatingPeriod/d1:EndDate", ns = ns))
+
+  svc_op <- xml2::xml_find_first(svc, "./d1:OperatingProfile", ns = ns)
+  if (!inherits(svc_op, "xml_missing")) {
+    rdt <- xml2::xml_find_first(svc_op, "./d1:RegularDayType", ns = ns)
+    if (inherits(rdt, "xml_missing") ||
+        !inherits(xml2::xml_find_first(rdt, "./d1:HolidaysOnly", ns = ns), "xml_missing")) {
+      DaysOfWeek <- "HolidaysOnly"
+    } else {
+      DaysOfWeek <- paste(xml2::xml_name(xml2::xml_children(
+        xml2::xml_find_first(rdt, "./d1:DaysOfWeek", ns = ns))), collapse = " ")
+    }
+  } else {
+    DaysOfWeek <- paste(xml2::xml_name(xml2::xml_children(
+      xml2::xml_find_first(svc, ".//d1:DaysOfWeek", ns = ns))), collapse = " ")
+  }
+
+  sr_node <- xml2::xml_find_first(svc, "d1:StopRequirements", ns = ns)
+  StopRequirements <- if (inherits(sr_node, "xml_missing")) NA else xml2::xml_text(sr_node)
+  Origin <- xml2::xml_text(xml2::xml_find_first(svc, ".//d1:Origin", ns = ns))
+  Destination <- xml2::xml_text(xml2::xml_find_first(svc, ".//d1:Destination", ns = ns))
+
+  LineNodes <- xml2::xml_find_all(svc, "d1:Lines/d1:Line", ns = ns)
+  if (length(LineNodes) == 0) {
+    LineNodes <- xml2::xml_find_all(svc, ".//d1:Line", ns = ns)
+  }
+  if (length(LineNodes) > 0) {
+    Lines <- data.frame(
+      LineID = xml2::xml_attr(LineNodes, "id"),
+      LineName = xml2::xml_text(xml2::xml_find_first(LineNodes, "d1:LineName", ns = ns)),
+      stringsAsFactors = FALSE
+    )
+  } else {
+    LineName <- xml2::xml_text(xml2::xml_find_first(svc, ".//d1:LineName", ns = ns))
+    Lines <- data.frame(LineID = NA_character_, LineName = LineName,
+                        stringsAsFactors = FALSE)
+  }
+  LineName <- Lines$LineName[1]
+
+  BankHolidayNonOperation <- if (xml2::xml_find_num(svc, "count(.//d1:BankHolidayNonOperation)", ns = ns) > 0) {
+    xml2::xml_text(xml2::xml_find_all(svc, ".//d1:BankHolidayNonOperation", ns = ns))
+  } else {
+    rep(NA, length(ServiceCode))
+  }
+  BankHolidayOperation <- if (xml2::xml_find_num(svc, "count(.//d1:BankHolidayOperation)", ns = ns) > 0) {
+    xml2::xml_text(xml2::xml_find_all(svc, ".//d1:BankHolidayOperation", ns = ns))
+  } else {
+    rep(NA, length(ServiceCode))
+  }
+
+  if (full_import) {
+    PrivateCode <- xml2::xml_text(xml2::xml_find_first(svc, "d1:PrivateCode", ns = ns))
+  }
+
+  ss <- xml2::xml_find_all(svc, "d1:StandardService/d1:JourneyPattern", ns = ns)
+  if (length(ss) == 0) {
+    ss <- xml2::xml_find_all(svc, ".//d1:JourneyPattern", ns = ns)
+  }
+  if (length(ss) > 0) {
+    jp_cols <- kid_cols(ss, c("Direction", "RouteRef"))
+    Direction <- jp_cols$Direction
+    RouteRef <- jp_cols$RouteRef
+    vt_cnt <- xml2::xml_find_num(ss, "count(.//d1:Description)", ns = ns)
+    if (any(vt_cnt > 0)) {
+      VehicleType <- xml2::xml_text(xml2::xml_find_first(ss, ".//d1:Description", ns = ns))
+    } else {
+      VehicleType <- rep(NA, length(ss))
+    }
+    jpsr_counts <- as.integer(xml2::xml_find_num(ss, "count(.//d1:JourneyPatternSectionRefs)", ns = ns))
+    JourneyPatternSectionRefs <- xml2::xml_text(
+      xml2::xml_find_all(svc, "d1:StandardService/d1:JourneyPattern//d1:JourneyPatternSectionRefs", ns = ns))
+    if (length(JourneyPatternSectionRefs) == 0 && sum(jpsr_counts) > 0) {
+      JourneyPatternSectionRefs <- xml2::xml_text(xml2::xml_find_all(ss, ".//d1:JourneyPatternSectionRefs", ns = ns))
+    }
+    JourneyPatternID <- xml2::xml_attr(ss, "id")
+    if (length(JourneyPatternSectionRefs) != length(JourneyPatternID)) {
+      Direction <- rep(Direction, times = jpsr_counts)
+      VehicleType <- rep(VehicleType, times = jpsr_counts)
+      RouteRef <- rep(RouteRef, times = jpsr_counts)
+      JourneyPatternID <- rep(JourneyPatternID, times = jpsr_counts)
+    }
+  } else {
+    Direction <- character(0)
+    VehicleType <- character(0)
+    RouteRef <- character(0)
+    JourneyPatternSectionRefs <- character(0)
+    JourneyPatternID <- character(0)
+  }
+
+  if (xml2::xml_find_num(svc, "count(.//d1:SpecialDaysOperation)", ns = ns) > 0) {
+    SpecialDaysOperation <- xml2::xml_find_all(svc, ".//d1:SpecialDaysOperation", ns = ns)
+    DaysOperation <- xml2::xml_children(xml2::xml_find_all(SpecialDaysOperation, ".//d1:DaysOfOperation", ns = ns))
+    DaysNonOperation <- xml2::xml_children(xml2::xml_find_all(SpecialDaysOperation, ".//d1:DaysOfNonOperation", ns = ns))
+
+    if (any(xml2::xml_length(DaysOperation) > 0)) {
+      DaysOperation <- data.frame(
+        type = "DaysOperation",
+        StartDate = xml2::xml_text(xml2::xml_find_all(DaysOperation, ".//d1:StartDate", ns = ns)),
+        EndDate = xml2::xml_text(xml2::xml_find_all(DaysOperation, ".//d1:EndDate", ns = ns)),
+        Note = xml2::xml_text(xml2::xml_find_first(DaysOperation, ".//d1:Note", ns = ns)),
+        stringsAsFactors = FALSE
+      )
+    } else {
+      DaysOperation <- NULL
+    }
+
+    if (any(xml2::xml_length(DaysNonOperation) > 0)) {
+      DaysNonOperation_StartDate <- xml2::xml_text(xml2::xml_find_all(DaysNonOperation, ".//d1:StartDate", ns = ns))
+      DaysNonOperation_EndDate <- xml2::xml_text(xml2::xml_find_all(DaysNonOperation, ".//d1:EndDate", ns = ns))
+      DaysNonOperation_Note <- xml2::xml_text(xml2::xml_find_first(DaysNonOperation, ".//d1:Note", ns = ns))
+      if (length(DaysNonOperation_Note) == 0) {
+        DaysNonOperation_Note <- rep(NA, length(DaysNonOperation_StartDate))
+      }
+      DaysNonOperation <- data.frame(
+        type = "DaysNonOperation",
+        StartDate = DaysNonOperation_StartDate,
+        EndDate = DaysNonOperation_EndDate,
+        Note = DaysNonOperation_Note,
+        stringsAsFactors = FALSE
+      )
+    } else {
+      DaysNonOperation <- NULL
+    }
+
+    if (!is.null(DaysOperation) & !is.null(DaysNonOperation)) {
+      SpecialDaysOperation <- rbind(DaysOperation, DaysNonOperation)
+    } else if (!is.null(DaysOperation)) {
+      SpecialDaysOperation <- DaysOperation
+    } else {
+      SpecialDaysOperation <- DaysNonOperation
+    }
+  } else {
+    SpecialDaysOperation <- NULL
+  }
+
+  StandardService <- data.frame(
+    Direction = Direction,
+    VehicleType = VehicleType,
+    RouteRef = RouteRef,
+    JourneyPatternSectionRefs = JourneyPatternSectionRefs,
+    JourneyPatternID = JourneyPatternID
+  )
+
+  Services_main <- data.frame(
+    ServiceCode = ServiceCode,
+    Mode = Mode,
+    Description = Description,
+    RegisteredOperatorRef = RegisteredOperatorRef,
+    StartDate = as.Date(StartDate),
+    EndDate = as.Date(EndDate),
+    DaysOfWeek = DaysOfWeek,
+    StopRequirements = StopRequirements,
+    Origin = Origin,
+    Destination = Destination,
+    LineName = LineName,
+    BankHolidayNonOperation = BankHolidayNonOperation,
+    BankHolidayOperation = BankHolidayOperation,
+    stringsAsFactors = FALSE
+  )
+
+  if (full_import) {
+    Services_main$PrivateCode <- PrivateCode
+  }
+
+  results <- list(StandardService, Services_main, SpecialDaysOperation, Lines)
+  names(results) <- c("StandardService", "Services_main", "SpecialDaysOperation", "Lines")
+  results
 }
 
 #' import services

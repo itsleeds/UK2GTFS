@@ -11,6 +11,7 @@ transxchange2gtfs(
   cal = get_bank_holidays(),
   naptan = get_naptan(),
   scotland = "auto",
+  northern_ireland = "auto",
   try_mode = TRUE,
   force_merge = FALSE,
   filter_duplicate_files = FALSE,
@@ -37,6 +38,11 @@ change archive); nested zip files are extracted automatically.}
 "auto" (default), "yes", "no". If "auto" and path_in ends with "S.zip"
 Scottish bank holidays will be used, otherwise England and Wales bank
 holidays are used.}
+
+\item{northern_ireland}{character, should Northern Ireland bank holidays be
+used? Can be `"auto"` (default), `"yes"`, `"no"`. When `"auto"`, Northern
+Ireland bank holidays are used if the feed's stops are Northern Ireland
+stops (`7000...` ATCO codes) and `scotland` is not enabled.}
 
 \item{try_mode}{Logical, if TRUE import and conversion are wrapped in try
 calls thus a failure on a single file will not cause the whole process to

@@ -38,26 +38,27 @@ transxchange_import <- function(file, run_debug = TRUE, full_import = FALSE) {
 
 #' Import one service from a multi-service TransXchange file
 #'
-#' Re-reads `file` once per `<Service>`, prunes the copy down to that service
-#' and its vehicle journeys, and imports it as though it had been published on
-#' its own.
+#' Parses shared sections (`StopPoints`, `JourneyPatternSections`, `Operators`,
+#' `ServicedOrganisations`, `VehicleJourneys`) once, then splits by `<Service>`
+#' and subsets each service's sections to what it references.
 #'
-#' @param file character, path to the XML file (used for re-reading and for the
-#'   `filename` field of each result)
-#' @param xml the already-parsed document, used only to count and name services
-#' @param run_debug,full_import passed to the single-service importer
+#' @param file character, path to the XML file (recorded as `filename`)
+#' @param xml the already-parsed document
+#' @param run_debug,full_import passed to the importer
 #' @noRd
 txc_import_multiservice <- function(file, xml, run_debug = TRUE,
                                     full_import = FALSE) {
+  ns <- xml2::xml_ns(xml)
   services <- xml2::xml_children(xml2::xml_child(xml, "d1:Services"))
-  codes <- xml2::xml_text(xml2::xml_find_first(services, "d1:ServiceCode"))
+  codes <- xml2::xml_text(xml2::xml_find_first(services, "d1:ServiceCode", ns = ns))
 
   # Splitting is only safe if every journey says which service it belongs to.
   # Without that the journeys cannot be divided up, and guessing would credit
   # one service with another's trips - so fail loudly, as this function's
   # predecessor did for every multi-service file.
-  vjs <- xml2::xml_children(xml2::xml_child(xml, "d1:VehicleJourneys"))
-  refs <- xml2::xml_text(xml2::xml_find_first(vjs, "d1:ServiceRef"))
+  vj_container <- xml2::xml_child(xml, "d1:VehicleJourneys")
+  vjs <- xml2::xml_children(vj_container)
+  refs <- xml2::xml_text(xml2::xml_find_first(vjs, "d1:ServiceRef", ns = ns))
   if (length(vjs) > 0 && (anyNA(refs) || !all(refs %in% codes))) {
     stop("More than one service, and VehicleJourneys cannot be attributed to ",
          "them: ", sum(is.na(refs)), " with no ServiceRef, ",
@@ -67,12 +68,177 @@ txc_import_multiservice <- function(file, xml, run_debug = TRUE,
     stop("More than one service, and ServiceCodes are not unique: ",
          paste(codes[duplicated(codes)], collapse = ", "))
   }
+  if (length(vjs) == 0) {
+    warning("No VehicleJourneys in ", file)
+    return(NULL)
+  }
 
+  # Inherit operating profiles once across the whole document, scoping each
+  # journey's fallback to its own Service and JourneyPattern.
+  txc_inherit_profiles(xml)
+
+  StopPoints_node <- xml2::xml_child(xml, "d1:StopPoints")
+  StopLocations_all <- import_stop_locations(StopPoints_node)
+  StopPoints_all <- import_stoppoints(StopPoints_node, full_import = full_import)
+
+  RouteSections_all <- NULL
+  if (full_import) {
+    RouteSections <- xml2::xml_child(xml, "d1:RouteSections")
+    RouteSections <- xml2::as_list(RouteSections)
+    rs_clean <- function(rs) {
+      rs_attr <- attributes(rs)$id
+      rs <- rs[names(rs) == "RouteLink"]
+      rs <- lapply(rs, function(x) {
+        tmp <- x$Distance
+        ids <- attributes(x)$id
+        if (is.null(tmp)) {
+          tmp <- NA
+        }
+        x$LinkID <- ids
+        x$Distance <- tmp
+        x <- x[c("From", "To", "Distance", "Direction", "LinkID")]
+        return(x)
+      })
+      rs <- data.frame(matrix(unlist(rs), nrow = length(rs), byrow = TRUE), stringsAsFactors = FALSE)
+      names(rs) <- c("From", "To", "Distance", "Direction", "LinkID")
+      rs$SectionID <- rs_attr
+      return(rs)
+    }
+    RouteSections_all <- lapply(RouteSections, rs_clean)
+    RouteSections_all <- dplyr::bind_rows(RouteSections_all)
+    RouteSections_all[] <- lapply(RouteSections_all, factor)
+  }
+
+  JPS_node <- xml2::xml_child(xml, "d1:JourneyPatternSections")
+  JPS_all <- if (length(JPS_node) > 0) {
+    import_journeypatternsections(journeypatternsections = JPS_node)
+  } else {
+    NULL
+  }
+
+  Operators_node <- xml2::xml_child(xml, "d1:Operators")
+  Operators_all <- if (length(Operators_node) == 0) {
+    NULL
+  } else {
+    import_operators(operators = Operators_node)
+  }
+
+  SO_node <- xml2::xml_child(xml, "d1:ServicedOrganisations")
+  ServicedOrganisations <- if (xml2::xml_length(SO_node) > 0) {
+    import_ServicedOrganisations(SO_node)
+  } else {
+    NULL
+  }
+
+  open_days <- getOption("UK2GTFS_opt_openEndedDays", default = 3650)
+  CreationDate <- as.Date(lubridate::ymd_hms(xml2::xml_attr(xml, "CreationDateTime")))
+  ModifiedDate <- as.Date(lubridate::ymd_hms(xml2::xml_attr(xml, "ModificationDateTime")))
+
+  vj_res <- import_vehiclejourneys2(vj_container)
+  vj_by_svc <- split(vj_res$VehicleJourneys, vj_res$VehicleJourneys$ServiceRef)
+  doo_all <- vj_res$DaysOfOperation
+  dno_all <- vj_res$DaysOfNonOperation
+  vjn_all <- vj_res$VJ_Notes
+  doo_by_vjc <- if (!is.null(doo_all) && nrow(doo_all) > 0) split(doo_all, doo_all$VehicleJourneyCode) else NULL
+  dno_by_vjc <- if (!is.null(dno_all) && nrow(dno_all) > 0) split(dno_all, dno_all$VehicleJourneyCode) else NULL
+  vjn_by_vjc <- if (inherits(vjn_all, "data.frame") && nrow(vjn_all) > 0) split(vjn_all, vjn_all$VehicleJourneyCode) else NULL
+
+  jps_idx_by_id <- if (!is.null(JPS_all) && nrow(JPS_all) > 0) {
+    split(seq_len(nrow(JPS_all)), JPS_all$JPS_id)
+  } else NULL
+
+  fname <- basename(file)
   res <- lapply(seq_along(codes), function(i) {
-    doc <- xml2::read_xml(file)
-    txc_prune_to_service(doc, i)
-    txc_import_single(doc, file, run_debug = run_debug,
-                      full_import = full_import)
+    code <- codes[i]
+    vj_i <- vj_by_svc[[code]]
+    if (is.null(vj_i) || nrow(vj_i) == 0) {
+      warning("No VehicleJourneys in ", file)
+      return(NULL)
+    }
+    rownames(vj_i) <- NULL
+    vjc_i <- unique(vj_i$VehicleJourneyCode)
+
+    svc_parsed <- import_service_node(services[[i]], full_import = full_import, ns = ns)
+    StandardService <- svc_parsed$StandardService
+    Services_main <- svc_parsed$Services_main
+    Lines <- svc_parsed$Lines
+
+    Services_main$EndDate <- dplyr::if_else(
+      is.na(Services_main$EndDate),
+      as.character(
+        max(lubridate::ymd(Services_main$StartDate), CreationDate, ModifiedDate, na.rm = TRUE) +
+          lubridate::days(open_days)),
+      as.character(Services_main$EndDate)
+    )
+
+    Operators <- Operators_all
+    if (!is.null(Operators) && nrow(Operators) != 1) {
+      Operators <- Operators[Operators$OperatorCode %in% Services_main$RegisteredOperatorRef |
+                               Operators$OperatorID %in% Services_main$RegisteredOperatorRef, ]
+      if (nrow(Operators) != 1) {
+        message("Can't match operators to services, forcing link")
+        if (nrow(Operators) == 0) {
+          Operators <- Operators_all[1, ]
+          Services_main$RegisteredOperatorRef <- Operators$OperatorCode
+        } else {
+          stop("Can't force realtionship between Operators and Services")
+        }
+      }
+    }
+
+    jps_refs <- unique(as.character(StandardService$JourneyPatternSectionRefs))
+    jps_i <- if (!is.null(jps_idx_by_id) && length(jps_refs) > 0) {
+      idx <- unlist(jps_idx_by_id[jps_refs[jps_refs %in% names(jps_idx_by_id)]], use.names = FALSE)
+      if (length(idx) > 0) {
+        JPS_all[idx, , drop = FALSE]
+      } else {
+        JPS_all[0, , drop = FALSE]
+      }
+    } else {
+      JPS_all
+    }
+
+    used_stops <- if (!is.null(jps_i) && nrow(jps_i) > 0) {
+      unique(c(as.character(jps_i$From.StopPointRef),
+               as.character(jps_i$To.StopPointRef)))
+    } else {
+      character(0)
+    }
+    sp_i <- StopPoints_all[StopPoints_all$StopPointRef %in% used_stops, , drop = FALSE]
+    sl_i <- StopLocations_all[StopLocations_all$stop_id %in% used_stops, , drop = FALSE]
+
+    doo_i <- if (!is.null(doo_by_vjc)) {
+      hits <- doo_by_vjc[vjc_i[vjc_i %in% names(doo_by_vjc)]]
+      if (length(hits) > 0) as.data.frame(data.table::rbindlist(hits)) else NULL
+    } else NULL
+    dno_i <- if (!is.null(dno_by_vjc)) {
+      hits <- dno_by_vjc[vjc_i[vjc_i %in% names(dno_by_vjc)]]
+      if (length(hits) > 0) as.data.frame(data.table::rbindlist(hits)) else NULL
+    } else NULL
+    vjn_i <- if (!is.null(vjn_by_vjc)) {
+      hits <- vjn_by_vjc[vjc_i[vjc_i %in% names(vjn_by_vjc)]]
+      if (length(hits) > 0) as.data.frame(data.table::rbindlist(hits)) else NA
+    } else vjn_all
+
+    finalres <- list(
+      jps_i, Operators, NULL,
+      RouteSections_all, Services_main, StandardService,
+      NULL, sp_i, vj_i,
+      doo_i, dno_i,
+      NULL, vjn_i,
+      ServicedOrganisations, Lines, sl_i,
+      fname
+    )
+    names(finalres) <- c(
+      "JourneyPatternSections", "Operators", "Routes",
+      "RouteSections", "Services_main", "StandardService",
+      "SpecialDaysOperation", "StopPoints", "VehicleJourneys",
+      "DaysOfOperation", "DaysOfNonOperation",
+      "VehicleJourneysTimingLinks", "VehicleJourneys_notes",
+      "ServicedOrganisations", "Lines", "StopLocations",
+      "filename"
+    )
+    finalres
   })
 
   # A service with no journeys of its own imports as NULL, exactly as a
@@ -334,23 +500,62 @@ txc_import_single <- function(xml, file, run_debug = TRUE,
 #' @return number of journeys given a profile, invisibly
 #' @noRd
 txc_inherit_profiles <- function(xml) {
-  vjs <- xml2::xml_find_all(xml, "d1:VehicleJourneys/d1:VehicleJourney")
+  ns <- xml2::xml_ns(xml)
+  vjs <- xml2::xml_find_all(xml, "d1:VehicleJourneys/d1:VehicleJourney", ns = ns)
   if (!length(vjs)) return(invisible(0L))
-  own <- !is.na(xml2::xml_name(xml2::xml_find_first(vjs, "d1:OperatingProfile")))
+  own <- xml2::xml_find_num(vjs, "count(d1:OperatingProfile)", ns = ns) > 0
   if (all(own)) return(invisible(0L))
-  svc <- xml2::xml_find_first(xml, "d1:Services/d1:Service/d1:OperatingProfile")
-  has_svc <- !is.na(xml2::xml_name(svc))
-  jps <- xml2::xml_find_all(xml, "d1:Services/d1:Service//d1:JourneyPattern")
-  jp_prof <- xml2::xml_find_first(jps, "d1:OperatingProfile")
+
+  svc_nodes <- xml2::xml_children(xml2::xml_child(xml, "d1:Services"))
+  svc_profs <- xml2::xml_find_first(svc_nodes, "d1:OperatingProfile", ns = ns)
+  has_svc <- !is.na(xml2::xml_name(svc_profs))
+
+  miss <- which(!own)
+  vjs_miss <- vjs[miss]
+  jpref <- xml2::xml_text(xml2::xml_find_first(vjs_miss, "d1:JourneyPatternRef", ns = ns))
+
+  if (length(svc_nodes) <= 1L) {
+    svc <- if (length(svc_profs)) svc_profs[[1]] else NULL
+    has_one_svc <- length(has_svc) > 0 && has_svc[1]
+    jps <- xml2::xml_find_all(xml, "d1:Services/d1:Service//d1:JourneyPattern", ns = ns)
+    jp_prof <- xml2::xml_find_first(jps, "d1:OperatingProfile", ns = ns)
+    has_jp <- !is.na(xml2::xml_name(jp_prof))
+    jp_ids <- xml2::xml_attr(jps, "id")
+    n <- 0L
+    for (idx in seq_along(miss)) {
+      m <- match(jpref[idx], jp_ids)
+      prof <- if (!is.na(m) && has_jp[m]) jp_prof[[m]] else if (has_one_svc) svc else NULL
+      if (is.null(prof)) next
+      xml2::xml_add_child(vjs_miss[[idx]], prof)
+      n <- n + 1L
+    }
+    return(invisible(n))
+  }
+
+  svc_codes <- xml2::xml_text(xml2::xml_find_first(svc_nodes, "d1:ServiceCode", ns = ns))
+  sref <- xml2::xml_text(xml2::xml_find_first(vjs_miss, "d1:ServiceRef", ns = ns))
+
+  jps <- xml2::xml_find_all(xml, "d1:Services/d1:Service//d1:JourneyPattern", ns = ns)
+  jp_prof <- xml2::xml_find_first(jps, "d1:OperatingProfile", ns = ns)
   has_jp <- !is.na(xml2::xml_name(jp_prof))
   jp_ids <- xml2::xml_attr(jps, "id")
-  jpref <- xml2::xml_text(xml2::xml_find_first(vjs, "d1:JourneyPatternRef"))
+  jp_counts <- as.integer(xml2::xml_find_num(svc_nodes, "count(.//d1:JourneyPattern)", ns = ns))
+  jp_svc <- rep(svc_codes, times = jp_counts)
+  jp_key <- paste0(jp_svc, "\r", jp_ids)
+
   n <- 0L
-  for (k in which(!own)) {
-    m <- match(jpref[k], jp_ids)
-    prof <- if (!is.na(m) && has_jp[m]) jp_prof[[m]] else if (has_svc) svc else NULL
+  for (idx in seq_along(miss)) {
+    si <- match(sref[idx], svc_codes)
+    m <- match(paste0(sref[idx], "\r", jpref[idx]), jp_key)
+    prof <- if (!is.na(m) && has_jp[m]) {
+      jp_prof[[m]]
+    } else if (!is.na(si) && has_svc[si]) {
+      svc_profs[[si]]
+    } else {
+      NULL
+    }
     if (is.null(prof)) next
-    xml2::xml_add_child(vjs[[k]], prof)
+    xml2::xml_add_child(vjs_miss[[idx]], prof)
     n <- n + 1L
   }
   invisible(n)
