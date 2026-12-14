@@ -528,30 +528,33 @@ transxchange_export <- function(obj,
 
   # Step 2: Prep the Bank Holidays
   cal <- cal[cal$date >= Services_main$StartDate & cal$date <= Services_main$EndDate, ]
-  if(nrow(cal) > 0){
-    bank_holidays <- VehicleJourneys[, c("VehicleJourneyCode", "BankHolidaysOperate", "BankHolidaysNoOperate","BHDaysOfOperation","BHDaysOfNonOperation")]
+  if (nrow(cal) > 0) {
+    bank_holidays <- VehicleJourneys[, c("VehicleJourneyCode", "BankHolidaysOperate", "BankHolidaysNoOperate", "BHDaysOfOperation", "BHDaysOfNonOperation")]
     bank_holidays[] <- lapply(bank_holidays, as.character)
     bank_holidays <- unique(bank_holidays)
 
-    if(run_debug){
+    # import_OperatingProfile() uses "NA" for absent BankHolidayOperation sections
+    bank_holidays$BHDaysOfOperation <- dplyr::if_else(
+      bank_holidays$BHDaysOfOperation == "NA",
+      NA_character_, bank_holidays$BHDaysOfOperation
+    )
+    bank_holidays$BHDaysOfNonOperation <- dplyr::if_else(
+      bank_holidays$BHDaysOfNonOperation == "NA",
+      NA_character_, bank_holidays$BHDaysOfNonOperation
+    )
+
+    if (run_debug) {
       # Check for duplication
-      if(any(dplyr::if_else(!is.na(bank_holidays$BankHolidaysOperate) & !is.na(bank_holidays$BHDaysOfOperation),
-                            TRUE, FALSE))){
+      if (any(!is.na(bank_holidays$BankHolidaysOperate) & !is.na(bank_holidays$BHDaysOfOperation))) {
         stop("Bank holidays operation specified in both BankHolidaysOperate and BHDaysOfOperation")
       }
 
-      if(any(dplyr::if_else(!is.na(bank_holidays$BankHolidaysNoOperate) & !is.na(bank_holidays$BHDaysOfOperation),
-                            TRUE, FALSE))){
+      if (any(!is.na(bank_holidays$BankHolidaysNoOperate) & !is.na(bank_holidays$BHDaysOfNonOperation))) {
         stop("Bank holidays operation specified in both BankHolidaysNoOperate and BHDaysOfNonOperation")
       }
-
     }
 
     # Merge Duplicated columns
-    bank_holidays$BHDaysOfOperation  <- dplyr::if_else(bank_holidays$BHDaysOfOperation  == "NA",
-                                                       NA_character_, bank_holidays$BHDaysOfOperation)
-    bank_holidays$BHDaysOfNonOperation  <- dplyr::if_else(bank_holidays$BHDaysOfNonOperation  == "NA",
-                                                          NA_character_, bank_holidays$BHDaysOfNonOperation)
     bank_holidays$BankHolidaysOperate <- dplyr::if_else(is.na(bank_holidays$BankHolidaysOperate),
                                                         bank_holidays$BHDaysOfOperation,
                                                         bank_holidays$BankHolidaysOperate)
@@ -562,26 +565,16 @@ transxchange_export <- function(obj,
     bank_holidays$BHDaysOfNonOperation <- NULL
     names(bank_holidays) <- c("trip_id", "BankHolidaysOperate", "BankHolidaysNoOperate")
 
-    bank_holidays$BankHolidaysOperate[bank_holidays$BankHolidaysOperate == "AllBankHolidays"] <- paste(cal$name, collapse = ", ")
-    bank_holidays$BankHolidaysNoOperate[bank_holidays$BankHolidaysNoOperate == "AllBankHolidays"] <- paste(cal$name, collapse = ", ")
-
-    bank_holidays$BankHolidaysOperate[bank_holidays$BankHolidaysOperate == "HolidayMondays"] <- paste(cal$name[lubridate::wday(cal$date, week_start = 1) == 1], collapse = ", ")
-    bank_holidays$BankHolidaysNoOperate[bank_holidays$BankHolidaysNoOperate == "HolidayMondays"] <- paste(cal$name[lubridate::wday(cal$date, week_start = 1) == 1], collapse = ", ")
-
     bank_holidays_inc <- break_up_holidays2(bank_holidays, "BankHolidaysOperate", cal = cal)
     bank_holidays_exc <- break_up_holidays2(bank_holidays, "BankHolidaysNoOperate", cal = cal)
-    if (!is.null(bank_holidays_inc)) {
-      bank_holidays_inc <- dplyr::left_join(bank_holidays_inc, cal, by = c("hols" = "name"), relationship = "many-to-many")
-    }
-    if (!is.null(bank_holidays_exc)) {
-      bank_holidays_exc <- dplyr::left_join(bank_holidays_exc, cal, by = c("hols" = "name"), relationship = "many-to-many")
-    }
     bank_holidays <- rbind(bank_holidays_inc, bank_holidays_exc)
-    bank_holidays <- bank_holidays[, c("trip_id", "date", "exception_type")]
-
-    bank_holidays <- bank_holidays[!is.na(bank_holidays$date), ]
+    if (!is.null(bank_holidays) && nrow(bank_holidays) > 0) {
+      bank_holidays <- bank_holidays[!is.na(bank_holidays$date), c("trip_id", "date", "exception_type"), drop = FALSE]
+    } else {
+      bank_holidays <- NULL
+    }
   } else {
-    bank_holidays <- cal
+    bank_holidays <- NULL
   }
 
 
@@ -631,7 +624,10 @@ transxchange_export <- function(obj,
     calendar_summary <- dplyr::group_by(calendar, start_date, end_date, DaysOfWeek)
     calendar_dates_summary <- dplyr::group_by(calendar_dates, trip_id)
     calendar_dates_summary <- dplyr::summarise(calendar_dates_summary,
-      pattern = paste(c(as.character(date), exception_type), collapse = "")
+      pattern = {
+        ord <- order(date, exception_type)
+        paste(paste0(as.character(date[ord]), ":", exception_type[ord]), collapse = ";")
+      }
     )
     calendar_summary$trip_id <- as.character(calendar_summary$trip_id)
     calendar_summary <- dplyr::left_join(calendar, calendar_dates_summary, by = "trip_id")

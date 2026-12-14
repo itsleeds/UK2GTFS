@@ -372,31 +372,71 @@ clean_days <- function(days) {
 
 
 #' break up holidays2
-#' Break up bank holiday data into GTFS style calendar_dates file
-#' @param cal_data the bank_holidays object extracted from vehicle journeys
+#' Break up bank holiday data into GTFS style calendar_dates rows
+#' @param cal_dat the bank_holidays object extracted from vehicle journeys
 #' @param cl column name to use "BankHolidaysOperate" or "BankHolidaysNoOperate"
-#' @param cal the bank holiday calendar
+#' @param cal the bank holiday calendar, already filtered to the target nation
+#'   and service operating period
 #' @noRd
 break_up_holidays2 <- function(cal_dat, cl, cal) {
-  cal_dat <- cal_dat[!is.na(cal_dat[[cl]]), ]
-  cal_dat <- cal_dat[cal_dat[[cl]] != "", ]
-  if (nrow(cal_dat) == 0) {
+  cal_dat <- cal_dat[!is.na(cal_dat[[cl]]), , drop = FALSE]
+  cal_dat <- cal_dat[cal_dat[[cl]] != "" & cal_dat[[cl]] != "NA", , drop = FALSE]
+  if (nrow(cal_dat) == 0 || is.null(cal) || nrow(cal) == 0) {
     return(NULL)
-  } else {
-    cal_dat_holidays <- lapply(strsplit(cal_dat[[cl]], ", "), function(x) {
-      x[x != ""]
-    })
-    cal_dat <- cal_dat[rep(1:nrow(cal_dat),
-                           times = lengths(cal_dat_holidays)), ]
-    cal_dat$hols <- unlist(cal_dat_holidays)
-    if (cl == "BankHolidaysOperate") {
-      cal_dat$exception_type <- 1L
-    } else {
-      cal_dat$exception_type <- 2L
-    }
-    cal_dat <- cal_dat[, c("trip_id", "hols", "exception_type")]
-    return(cal_dat)
   }
+
+  exc_type <- if (cl == "BankHolidaysOperate") 1L else 2L
+  tokens_list <- lapply(strsplit(cal_dat[[cl]], ", ", fixed = TRUE), function(x) {
+    unique(x[nzchar(x) & x != "NA"])
+  })
+  keep <- lengths(tokens_list) > 0
+  if (!any(keep)) {
+    return(NULL)
+  }
+  cal_dat <- cal_dat[keep, , drop = FALSE]
+  tokens_list <- tokens_list[keep]
+
+  cal_dates_all <- cal$date
+  cal_dates_mondays <- cal$date[lubridate::wday(cal$date, week_start = 1) == 1L]
+  christmas_names <- c("ChristmasDay", "ChristmasDayHoliday",
+                       "BoxingDay", "BoxingDayHoliday")
+  cal_dates_no_xmas <- cal$date[!cal$name %in% christmas_names]
+  displacement_names <- c("ChristmasDayHoliday", "BoxingDayHoliday",
+                          "NewYearsDayHoliday", "Jan2ndScotlandHoliday",
+                          "StAndrewsDayHoliday")
+  cal_dates_disp <- cal$date[cal$name %in% displacement_names]
+  dates_by_name <- split(cal$date, cal$name)
+
+  resolve_tokens <- function(toks) {
+    matched <- lapply(toks, function(tok) {
+      if (tok == "AllBankHolidays") {
+        cal_dates_all
+      } else if (tok == "AllHolidaysExceptChristmas") {
+        cal_dates_no_xmas
+      } else if (tok == "HolidayMondays") {
+        cal_dates_mondays
+      } else if (tok == "DisplacementHolidays") {
+        cal_dates_disp
+      } else {
+        dates_by_name[[tok]]
+      }
+    })
+    out <- unique(as.Date(unlist(matched, use.names = FALSE), origin = "1970-01-01"))
+    out[!is.na(out)]
+  }
+
+  trip_dates <- lapply(tokens_list, resolve_tokens)
+  n_dates <- lengths(trip_dates)
+  if (!any(n_dates > 0)) {
+    return(NULL)
+  }
+
+  data.frame(
+    trip_id = rep(cal_dat$trip_id, times = n_dates),
+    date = as.Date(unlist(trip_dates, use.names = FALSE), origin = "1970-01-01"),
+    exception_type = exc_type,
+    stringsAsFactors = FALSE
+  )
 }
 
 

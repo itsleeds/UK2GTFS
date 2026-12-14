@@ -29,9 +29,10 @@
 #'   there were and how far they spread, which source was used, and the
 #'   number of calls at the stop. See Details.
 #' @param scotland character, should Scottish bank holidays be used? Can be
-#'   "auto" (default), "yes", "no". If "auto" and path_in ends with "S.zip"
-#'   Scottish bank holidays will be used, otherwise England and Wales bank
-#'   holidays are used.
+#'   "auto" (default), "yes", "no". If "auto", Scottish bank holidays are used
+#'   when `path_in` ends with "S.zip" or per service when the majority of the
+#'   service's regional NaPTAN stop ATCO codes have Scottish area prefixes
+#'   (`6xx`); otherwise England and Wales bank holidays are used.
 #' @param try_mode Logical, if TRUE import and conversion are wrapped in try
 #'   calls thus a failure on a single file will not cause the whole process to
 #'   fail. Warning this could result in a GTFS file with missing routes.
@@ -126,17 +127,12 @@ transxchange2gtfs <- function(path_in,
   } else if (scotland == "no") {
     scotland <- FALSE
   } else if (scotland == "auto") {
-    # Decide where we are
-    if (length(path_in) == 1) {
-      loc <- substr(path_in, nchar(path_in) - 5, nchar(path_in))
-      if (loc %in% c("/S.zip", "\\S.zip")) {
-        scotland <- TRUE
-        message("Using Scottish Bank Holidays")
-      } else {
-        scotland <- FALSE
-      }
+    # Decide from archive name (TNDS S.zip) or later per service from ATCO codes
+    if (length(path_in) == 1 && grepl("(^|[/\\\\])S\\.zip$", path_in)) {
+      scotland <- TRUE
+      message("Using Scottish Bank Holidays")
     } else {
-      scotland <- FALSE
+      scotland <- NA
     }
   } else {
     stop("Unknown value for scotland, can be 'yes' 'no' or 'auto'")
@@ -181,7 +177,7 @@ transxchange2gtfs <- function(path_in,
     filter_duplicate_files = filter_duplicate_files,
     filter_date = if (filter_duplicate_files) as.character(filter_date) else "",
     stop_locations = stop_locations,
-    scotland = scotland,
+    scotland = if (is.na(scotland)) "auto" else scotland,
     bank_holidays = if (is.data.frame(cal) && nrow(cal)) {
       paste0(nrow(cal), " dates, ", min(cal$date, na.rm = TRUE), " to ",
              max(cal$date, na.rm = TRUE))
@@ -232,14 +228,24 @@ transxchange2gtfs <- function(path_in,
       message(paste(res_all_message, collapse = ",  "))
     }
     txc_locations <- txc_collect_stop_locations(res_all)
+    scot_resolved <- txc_resolve_scotland(scotland, res_all, report)
+    is_scot <- scot_resolved$is_scot
+    report <- scot_resolved$report
     message(paste0(Sys.time(), " Converting to GTFS, single core"))
-    gtfs_all <- purrr::map(res_all,
-                          transxchange_export_try,
-                          run_debug = TRUE,
-                          cal = cal,
-                          scotland = scotland,
-                          try_mode = try_mode,
-                          .progress = TRUE)
+    gtfs_all <- purrr::map2(
+      res_all,
+      is_scot,
+      function(obj, sc) {
+        transxchange_export_try(
+          obj,
+          run_debug = TRUE,
+          cal = cal,
+          scotland = sc,
+          try_mode = try_mode
+        )
+      },
+      .progress = TRUE
+    )
   } else {
     message(paste0(Sys.time(), " Importing TransXchange files, multicore"))
 
@@ -285,6 +291,9 @@ transxchange2gtfs <- function(path_in,
       message("All files imported")
     }
     txc_locations <- txc_collect_stop_locations(res_all)
+    scot_resolved <- txc_resolve_scotland(scotland, res_all, report)
+    is_scot <- scot_resolved$is_scot
+    report <- scot_resolved$report
 
     # NAPTAN is no longer needed in the workers at all: the export emits bare
     # stop_ids and the stop columns are joined on once, below, after merging.
@@ -293,13 +302,20 @@ transxchange2gtfs <- function(path_in,
     message(paste0(Sys.time(), " Converting to GTFS, multicore"))
 
     export_order <- txc_balance_order(txc_export_weights(res_all), ncores)
-    gtfs_all <- furrr::future_map(.x = res_all[export_order],
-                                 .f = transxchange_export_try,
-                                 run_debug = TRUE,
-                                 cal = cal,
-                                 scotland = scotland,
-                                 try_mode = try_mode,
-                                 .progress = TRUE)
+    gtfs_all <- furrr::future_map2(
+      .x = res_all[export_order],
+      .y = is_scot[export_order],
+      .f = function(obj, sc) {
+        transxchange_export_try(
+          obj,
+          run_debug = TRUE,
+          cal = cal,
+          scotland = sc,
+          try_mode = try_mode
+        )
+      },
+      .progress = TRUE
+    )
     gtfs_all <- gtfs_all[order(export_order)] # back into file order
 
 
@@ -538,4 +554,45 @@ unzip_recursive <- function(path_in, exdir, silent = TRUE, max_zips = 100000L) {
   }
 
   invisible(exdir)
+}
+
+
+#' Determine whether an imported TransXChange service operates in Scotland
+#'
+#' Checks UK regional NaPTAN ATCO stop prefixes (`^[0-6][0-9]{2}`): Scottish
+#' administrative areas use `601`-`690` (`^6`). National stop prefixes (`9xx`
+#' for rail/air/ferry/metro) and synthetic non-ATCO IDs are excluded from the
+#' denominator so feeds without regional ATCO codes default to `FALSE`
+#' (England and Wales).
+#' @param obj imported TransXChange object
+#' @noRd
+txc_is_scotland <- function(obj) {
+  if (!is.list(obj) || is.null(obj$StopPoints)) {
+    return(FALSE)
+  }
+  stops <- as.character(obj$StopPoints$StopPointRef)
+  stops <- stops[!is.na(stops) & nzchar(stops)]
+  regional <- stops[grepl("^[0-6][0-9]{2}", stops)]
+  if (length(regional) == 0) {
+    return(FALSE)
+  }
+  mean(grepl("^6", regional)) > 0.5
+}
+
+txc_resolve_scotland <- function(scotland, res_all, report) {
+  if (is.na(scotland)) {
+    is_scot <- vapply(res_all, txc_is_scotland, logical(1))
+    if (length(is_scot) > 0 && all(is_scot)) {
+      message("Using Scottish Bank Holidays")
+      report$settings$value[report$settings$setting == "scotland"] <- "TRUE"
+    } else if (any(is_scot)) {
+      report$settings$value[report$settings$setting == "scotland"] <-
+        paste0("auto (", sum(is_scot), " Scottish, ", sum(!is_scot), " England/Wales)")
+    } else {
+      report$settings$value[report$settings$setting == "scotland"] <- "FALSE"
+    }
+  } else {
+    is_scot <- rep(scotland, length(res_all))
+  }
+  list(is_scot = is_scot, report = report)
 }

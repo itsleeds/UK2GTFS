@@ -34,9 +34,10 @@ change archive); nested zip files are extracted automatically.}
 \item{naptan}{Naptan stop locations from get_naptan()}
 
 \item{scotland}{character, should Scottish bank holidays be used? Can be
-"auto" (default), "yes", "no". If "auto" and path_in ends with "S.zip"
-Scottish bank holidays will be used, otherwise England and Wales bank
-holidays are used.}
+"auto" (default), "yes", "no". If "auto", Scottish bank holidays are used
+when `path_in` ends with "S.zip" or per service when the majority of the
+service's regional NaPTAN stop ATCO codes have Scottish area prefixes
+(`6xx`); otherwise England and Wales bank holidays are used.}
 
 \item{try_mode}{Logical, if TRUE import and conversion are wrapped in try
 calls thus a failure on a single file will not cause the whole process to
