@@ -47,14 +47,22 @@ gtfs_clip <- function(gtfs, bounds) {
   single_stops <- names(n_stops[n_stops == 1])
   gtfs$stop_times <- gtfs$stop_times[!gtfs$stop_times$trip_id %in% single_stops, ]
 
-  # Check for any unused stops
-  gtfs$stops <- gtfs$stops[gtfs$stops$stop_id %in% unique(gtfs$stop_times$stop_id), ]
+  # Check for any unused stops (keeping parent stations of surviving stops)
+  used_stops <- unique(gtfs$stop_times$stop_id)
+  if ("parent_station" %in% names(gtfs$stops)) {
+    parents <- gtfs$stops$parent_station[gtfs$stops$stop_id %in% used_stops]
+    used_stops <- unique(c(used_stops, parents[!is.na(parents) & nzchar(parents)]))
+  }
+  gtfs$stops <- gtfs$stops[gtfs$stops$stop_id %in% used_stops, ]
 
   gtfs$trips <- gtfs$trips[gtfs$trips$trip_id %in% unique(gtfs$stop_times$trip_id), ]
   gtfs$routes <- gtfs$routes[gtfs$routes$route_id %in% unique(gtfs$trips$route_id), ]
   gtfs$calendar <- gtfs$calendar[gtfs$calendar$service_id %in% unique(gtfs$trips$service_id), ]
   gtfs$calendar_dates <- gtfs$calendar_dates[gtfs$calendar_dates$service_id %in% unique(gtfs$trips$service_id), ]
-  gtfs$agency <- gtfs$agency[gtfs$agency$agency_id %in% unique(gtfs$routes$agency_id), ]
+  if (!is.null(gtfs$agency) && "agency_id" %in% names(gtfs$agency) &&
+      "agency_id" %in% names(gtfs$routes)) {
+    gtfs$agency <- gtfs$agency[gtfs$agency$agency_id %in% unique(gtfs$routes$agency_id), ]
+  }
 
   # Keep the optional tables (shapes, frequencies, transfers, fares etc.)
   # consistent with what remains of the core tables
@@ -81,6 +89,9 @@ gtfs_clip <- function(gtfs, bounds) {
 gtfs_prune_orphans <- function(gtfs) {
   has <- function(nm) !is.null(gtfs[[nm]])
 
+  # empty/NA foreign keys mean "applies to all" in the fare/transfer/attribution tables, keep them
+  blank_or <- function(x, valid) is.na(x) | x == "" | x %in% valid
+
   # ---- trip references ----
   if (has("trips")) {
     valid_trips <- unique(gtfs$trips$trip_id)
@@ -96,6 +107,17 @@ gtfs_prune_orphans <- function(gtfs) {
         character()
       }
       gtfs$shapes <- gtfs$shapes[gtfs$shapes$shape_id %in% valid_shapes, ]
+    }
+
+    if (has("transfers")) {
+      tr <- gtfs$transfers
+      keep_tr <- rep(TRUE, nrow(tr))
+      for (col in c("from_trip_id", "to_trip_id")) {
+        if (col %in% names(tr)) {
+          keep_tr <- keep_tr & blank_or(tr[[col]], valid_trips)
+        }
+      }
+      gtfs$transfers <- tr[keep_tr, ]
     }
   }
 
@@ -118,8 +140,72 @@ gtfs_prune_orphans <- function(gtfs) {
     }
   }
 
-  # empty/NA foreign keys mean "applies to all" in the fare tables, keep them
-  blank_or <- function(x, valid) is.na(x) | x == "" | x %in% valid
+  # ---- route references in transfers ----
+  if (has("routes") && has("transfers")) {
+    valid_routes <- unique(gtfs$routes$route_id)
+    tr <- gtfs$transfers
+    keep_tr <- rep(TRUE, nrow(tr))
+    for (col in c("from_route_id", "to_route_id")) {
+      if (col %in% names(tr)) {
+        keep_tr <- keep_tr & blank_or(tr[[col]], valid_routes)
+      }
+    }
+    gtfs$transfers <- tr[keep_tr, ]
+  }
+
+  # ---- attributions ----
+  if (has("attributions")) {
+    att <- gtfs$attributions
+    keep_att <- rep(TRUE, nrow(att))
+    if (has("agency") && "agency_id" %in% names(att) &&
+        "agency_id" %in% names(gtfs$agency)) {
+      keep_att <- keep_att & blank_or(att$agency_id, unique(gtfs$agency$agency_id))
+    }
+    if (has("routes") && "route_id" %in% names(att)) {
+      keep_att <- keep_att & blank_or(att$route_id, unique(gtfs$routes$route_id))
+    }
+    if (has("trips") && "trip_id" %in% names(att)) {
+      keep_att <- keep_att & blank_or(att$trip_id, unique(gtfs$trips$trip_id))
+    }
+    gtfs$attributions <- att[keep_att, ]
+  }
+
+  # ---- translations ----
+  if (has("translations") &&
+      all(c("table_name", "record_id") %in% names(gtfs$translations))) {
+    tl <- gtfs$translations
+    keep_tl <- rep(TRUE, nrow(tl))
+    id_tables <- list(
+      agency = if (has("agency") && "agency_id" %in% names(gtfs$agency)) unique(gtfs$agency$agency_id),
+      stops = if (has("stops")) unique(gtfs$stops$stop_id),
+      routes = if (has("routes")) unique(gtfs$routes$route_id),
+      trips = if (has("trips")) unique(gtfs$trips$trip_id),
+      stop_times = if (has("trips")) unique(gtfs$trips$trip_id),
+      pathways = if (has("pathways")) unique(gtfs$pathways$pathway_id),
+      levels = if (has("levels")) unique(gtfs$levels$level_id),
+      attributions = if (has("attributions") && "attribution_id" %in% names(gtfs$attributions)) {
+        unique(gtfs$attributions$attribution_id)
+      }
+    )
+    for (tb in names(id_tables)) {
+      if (is.null(id_tables[[tb]])) next
+      sel <- !is.na(tl$table_name) & tl$table_name == tb
+      if (any(sel)) {
+        keep_tl[sel] <- blank_or(tl$record_id[sel], id_tables[[tb]])
+      }
+    }
+    gtfs$translations <- tl[keep_tl, ]
+  }
+
+  # ---- timeframes ----
+  if (has("timeframes") && "service_id" %in% names(gtfs$timeframes) &&
+      (has("calendar") || has("calendar_dates"))) {
+    valid_sv <- c(
+      if (has("calendar")) gtfs$calendar$service_id,
+      if (has("calendar_dates")) gtfs$calendar_dates$service_id
+    )
+    gtfs$timeframes <- gtfs$timeframes[gtfs$timeframes$service_id %in% valid_sv, ]
+  }
 
   # ---- GTFS v1 fares ----
   if (has("fare_rules")) {
