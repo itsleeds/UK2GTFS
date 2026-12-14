@@ -16,11 +16,17 @@ a gtfs object: a named list of data frames, one per GTFS table
 Read in a GTFS zip  file
 }
 \details{
-The core tables are read with explicit column types (ids as
-  character, coordinates as numeric, etc.); any column type not listed is
-  left to fread's detection. Times of day (stop_times arrival/departure,
-  frequencies start/end) are returned as lubridate Periods so values past
-  24:00:00 are preserved. Tables without an explicit specification are
-  read with automatic types except that `*_id` columns are always
-  character.
+Standard GTFS tables (`agency`, `stops`, `routes`, `trips`,
+  `stop_times`, `calendar`, `calendar_dates`, `frequencies`, `shapes`,
+  `transfers`, `pathways`, `levels`, `feed_info`, `translations`,
+  `attributions`, and the GTFS v1 / Fares v2 fare tables) and their optional
+  fields are read with explicit column types (ids, colours, URLs and text
+  codes as character, coordinates and floats as numeric, counts and enums as
+  integer). Any extra column not listed in the specification is left to
+  `fread`'s detection, except that `*_id` columns are always character. Times
+  of day (`stop_times` arrival/departure, `frequencies` start/end) are
+  returned as lubridate Periods so values past 24:00:00 are preserved, and
+  date columns (`calendar`, `calendar_dates`, `feed_info`) are returned as
+  `data.table::IDate`. Tables without an explicit specification are read with
+  automatic types except that `*_id` columns are always character.
 }

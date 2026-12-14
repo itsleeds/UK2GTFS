@@ -27,7 +27,42 @@ gtfs_compress <- function(gtfs) {
   # Simplify stop_ids
   stop_id <- unique(stops$stop_id)
   stops$stop_id <- as.integer(factor(stops$stop_id, levels = stop_id))
+  if ("parent_station" %in% names(stops)) {
+    stops$parent_station <- as.integer(factor(stops$parent_station, levels = stop_id))
+  }
   stop_times$stop_id <- as.integer(factor(stop_times$stop_id, levels = stop_id))
+
+  # Helper to remap optional foreign-key columns (preserving blank/NA as NA,
+  # and dropping rows whose non-blank reference is missing from levels)
+  remap_opt_fk <- function(tbl, cols, lvls) {
+    keep <- rep(TRUE, nrow(tbl))
+    for (col in intersect(cols, names(tbl))) {
+      v <- tbl[[col]]
+      had <- !is.na(v) & nzchar(v)
+      mapped <- as.integer(factor(v, levels = lvls))
+      keep <- keep & !(had & is.na(mapped))
+      tbl[[col]] <- mapped
+    }
+    tbl[keep, ]
+  }
+
+  # Helper to remap translations$record_id for a given table_name
+  remap_translations <- function(tl, tb, lvls) {
+    if (is.null(tl) || !all(c("table_name", "record_id") %in% names(tl))) {
+      return(tl)
+    }
+    sel <- !is.na(tl$table_name) & tl$table_name == tb &
+      !is.na(tl$record_id) & nzchar(tl$record_id)
+    if (!any(sel)) return(tl)
+    mapped <- as.integer(factor(tl$record_id[sel], levels = lvls))
+    ok <- !is.na(mapped)
+    out_id <- as.character(tl$record_id)
+    out_id[which(sel)[ok]] <- as.character(mapped[ok])
+    tl$record_id <- out_id
+    drop <- which(sel)[!ok]
+    if (length(drop) > 0) tl <- tl[-drop, ]
+    tl
+  }
 
   # transfers.txt references stops by stop_id, so it must be remapped with the
   # same factor levels, otherwise it would point at stop_ids that no longer
@@ -75,6 +110,23 @@ gtfs_compress <- function(gtfs) {
   route_id <- unique(routes$route_id)
   routes$route_id <- as.integer(factor(routes$route_id, levels = route_id))
   trips$route_id <- as.integer(factor(trips$route_id, levels = route_id))
+
+  if (!is.null(gtfs$transfers)) {
+    gtfs$transfers <- remap_opt_fk(gtfs$transfers, c("from_route_id", "to_route_id"), route_id)
+    gtfs$transfers <- remap_opt_fk(gtfs$transfers, c("from_trip_id", "to_trip_id"), trip_id)
+  }
+
+  if (!is.null(gtfs$attributions)) {
+    gtfs$attributions <- remap_opt_fk(gtfs$attributions, "route_id", route_id)
+    gtfs$attributions <- remap_opt_fk(gtfs$attributions, "trip_id", trip_id)
+  }
+
+  if (!is.null(gtfs$translations)) {
+    gtfs$translations <- remap_translations(gtfs$translations, "stops", stop_id)
+    gtfs$translations <- remap_translations(gtfs$translations, "routes", route_id)
+    gtfs$translations <- remap_translations(gtfs$translations, "trips", trip_id)
+    gtfs$translations <- remap_translations(gtfs$translations, "stop_times", trip_id)
+  }
 
   # fare_rules.txt (GTFS v1 fares) may reference routes by route_id. An
   # NA/blank route_id is valid (fare applies to all routes) and is kept, but

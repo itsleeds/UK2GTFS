@@ -196,20 +196,46 @@ gtfs_merge <- function(gtfs_list, force = FALSE, quiet = TRUE, condenseServicePa
         warning(paste0("Duplicated Agency IDs ",
                        paste(unique(agency.check$agency_id[duplicated(agency.check$agency_id)]), collapse = " "),
                        " will be merged"))
-        # Assume 1st Name is correct name
-        agency <- dplyr::group_by(agency, agency_id)
-        agency <- dplyr::summarise(agency,
-                                   agency_name = agency_name[1],
-                                   agency_url = agency_url[1],
-                                   agency_timezone = agency_timezone[1],
-                                   agency_lang = agency_lang[1]
-                                   )
+        # Keep the first row per agency_id, preserving optional agency columns
+        agency <- agency[!duplicated(agency$agency_id), ]
       } else {
         stop("Duplicated Agency IDs: ",
                     paste(unique(agency.check$agency_id[duplicated(agency.check$agency_id)]), collapse = " "))
       }
     } else {
       agency <- agency[!duplicated(agency$agency_id), ]
+    }
+  }
+
+  # Disambiguate level_id before dropping stops$file_id if two feeds define
+  # different levels under the same level_id
+  if (!is.null(grouped_list$levels) && "level_id" %in% names(grouped_list$levels)) {
+    lv <- grouped_list$levels
+    lv_check <- unique(lv[, setdiff(names(lv), "file_id"), with = FALSE])
+    if (anyDuplicated(lv_check$level_id)) {
+      lv_map <- unique(lv[, c("file_id", "level_id"), with = FALSE])
+      lv_map$level_id_new <- make.unique(as.character(lv_map$level_id), sep = "_")
+      lk <- paste(lv_map$file_id, as.character(lv_map$level_id), sep = "\r")
+      lv_key <- paste(lv$file_id, as.character(lv$level_id), sep = "\r")
+      lv$level_id <- lv_map$level_id_new[match(lv_key, lk)]
+      grouped_list$levels <- lv
+      if ("level_id" %in% names(stops)) {
+        non_blank <- !is.na(stops$level_id) & nzchar(stops$level_id)
+        sk <- paste(stops$file_id[non_blank], as.character(stops$level_id[non_blank]), sep = "\r")
+        idx <- match(sk, lk)
+        stops$level_id[non_blank][!is.na(idx)] <- lv_map$level_id_new[idx[!is.na(idx)]]
+      }
+      if (!is.null(grouped_list$translations) &&
+          all(c("table_name", "record_id") %in% names(grouped_list$translations))) {
+        tr <- grouped_list$translations
+        sel <- tr$table_name == "levels" & !is.na(tr$record_id) & nzchar(tr$record_id)
+        if (any(sel)) {
+          tk <- paste(tr$file_id[sel], as.character(tr$record_id[sel]), sep = "\r")
+          idx <- match(tk, lk)
+          tr$record_id[sel][!is.na(idx)] <- lv_map$level_id_new[idx[!is.na(idx)]]
+          grouped_list$translations <- tr
+        }
+      }
     }
   }
 
@@ -416,9 +442,92 @@ gtfs_merge <- function(gtfs_list, force = FALSE, quiet = TRUE, condenseServicePa
   res_final <- list(agency, stops, routes, trips, stop_times, calendar, calendar_dates, shapes, frequencies)
   names(res_final) <- c("agency", "stops", "routes", "trips", "stop_times", "calendar", "calendar_dates", "shapes","frequencies")
 
-  #for tables we don't explicitly process - hope items are unique
-  for (item in grouped_list) {
-    item$file_id <- NULL
+  # Update foreign keys in optional tables (transfers, attributions,
+  # translations, fare_rules, route_networks, timeframes) when route_id,
+  # trip_id or service_id were renumbered, then drop the internal file_id
+  remap_fk <- function(tbl, col, keys, new_vals, mask = NULL, keep_char = FALSE) {
+    if (is.null(tbl) || nrow(tbl) == 0 || !col %in% names(tbl)) return(tbl)
+    vals <- as.character(tbl[[col]])
+    sel <- !is.na(vals) & nzchar(vals)
+    if (!is.null(mask)) sel <- sel & mask
+    if (!any(sel)) return(tbl)
+    lookup <- paste(tbl$file_id[sel], vals[sel], sep = "\r")
+    idx <- match(lookup, keys)
+    hit <- !is.na(idx)
+    if (any(hit)) {
+      repl <- new_vals[idx[hit]]
+      if (keep_char || is.character(tbl[[col]])) {
+        out <- as.character(tbl[[col]])
+        out[which(sel)[hit]] <- as.character(repl)
+        tbl[[col]] <- out
+      } else {
+        tbl[[col]][which(sel)[hit]] <- repl
+      }
+    }
+    tbl
+  }
+
+  if (exists("new_route_id")) {
+    rk <- paste(new_route_id$file_id, as.character(new_route_id$route_id), sep = "\r")
+    rnew <- new_route_id$route_id_new
+    grouped_list$attributions <- remap_fk(grouped_list$attributions, "route_id", rk, rnew, keep_char = TRUE)
+    grouped_list$transfers <- remap_fk(grouped_list$transfers, "from_route_id", rk, rnew, keep_char = TRUE)
+    grouped_list$transfers <- remap_fk(grouped_list$transfers, "to_route_id", rk, rnew, keep_char = TRUE)
+    grouped_list$fare_rules <- remap_fk(grouped_list$fare_rules, "route_id", rk, rnew, keep_char = TRUE)
+    grouped_list$route_networks <- remap_fk(grouped_list$route_networks, "route_id", rk, rnew)
+    if (!is.null(grouped_list$translations) && "table_name" %in% names(grouped_list$translations)) {
+      grouped_list$translations <- remap_fk(
+        grouped_list$translations, "record_id", rk, rnew,
+        mask = grouped_list$translations$table_name == "routes", keep_char = TRUE)
+    }
+  }
+
+  if (exists("new_trip_id")) {
+    tk <- paste(new_trip_id$file_id, as.character(new_trip_id$trip_id), sep = "\r")
+    tnew <- new_trip_id$trip_id_new
+    grouped_list$attributions <- remap_fk(grouped_list$attributions, "trip_id", tk, tnew, keep_char = TRUE)
+    grouped_list$transfers <- remap_fk(grouped_list$transfers, "from_trip_id", tk, tnew, keep_char = TRUE)
+    grouped_list$transfers <- remap_fk(grouped_list$transfers, "to_trip_id", tk, tnew, keep_char = TRUE)
+    if (!is.null(grouped_list$translations) && "table_name" %in% names(grouped_list$translations)) {
+      grouped_list$translations <- remap_fk(
+        grouped_list$translations, "record_id", tk, tnew,
+        mask = grouped_list$translations$table_name %in% c("trips", "stop_times"),
+        keep_char = TRUE)
+    }
+  }
+
+  if (exists("new_service_id") && !is.null(grouped_list$timeframes)) {
+    sk <- paste(new_service_id$file_id, as.character(new_service_id$service_id), sep = "\r")
+    grouped_list$timeframes <- remap_fk(grouped_list$timeframes, "service_id", sk, new_service_id$service_id_new)
+  }
+  if (exists("calendar_summary") && !is.null(grouped_list$timeframes) &&
+      "service_id" %in% names(grouped_list$timeframes)) {
+    idx <- match(as.character(grouped_list$timeframes$service_id),
+                 as.character(calendar_summary$service_id))
+    hit <- !is.na(idx)
+    if (any(hit)) {
+      grouped_list$timeframes$service_id[hit] <- calendar_summary$service_id_new[idx[hit]]
+    }
+  }
+
+  for (nm in names(grouped_list)) {
+    tbl <- grouped_list[[nm]]
+    if ("file_id" %in% names(tbl)) {
+      tbl$file_id <- NULL
+    }
+    tbl <- unique(tbl)
+    if (nm == "pathways" && "pathway_id" %in% names(tbl) &&
+        anyDuplicated(tbl$pathway_id)) {
+      tbl$pathway_id <- make.unique(as.character(tbl$pathway_id), sep = "_")
+    }
+    if (nm == "attributions" && "attribution_id" %in% names(tbl)) {
+      non_blank <- !is.na(tbl$attribution_id) & nzchar(tbl$attribution_id)
+      if (anyDuplicated(tbl$attribution_id[non_blank])) {
+        tbl$attribution_id[non_blank] <- make.unique(
+          as.character(tbl$attribution_id[non_blank]), sep = "_")
+      }
+    }
+    grouped_list[[nm]] <- tbl
   }
 
   #remove nulls (e.g. tables that are often empty like frequencies)
