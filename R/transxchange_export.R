@@ -16,6 +16,9 @@ transxchange_export <- function(obj,
                                 naptan = NULL,
                                 quiet = TRUE,
                                 scotland = FALSE) {
+  if (is.null(obj) || length(obj) == 0) {
+    return(NULL)
+  }
   JourneyPatternSections <- obj[["JourneyPatternSections"]]
   Operators <- obj[["Operators"]]
   Routes <- obj[["Routes"]]
@@ -31,6 +34,13 @@ transxchange_export <- function(obj,
   VehicleJourneys_notes <- obj[["VehicleJourneys_notes"]]
   #VehicleJourneysTimingLinks <- obj[["VehicleJourneysTimingLinks"]]
   ServicedOrganisations <- obj[["ServicedOrganisations"]]
+
+  if (!is.data.frame(JourneyPatternSections) || nrow(JourneyPatternSections) == 0 ||
+      !is.data.frame(Services_main) || nrow(Services_main) == 0 ||
+      !is.data.frame(StandardService) || nrow(StandardService) == 0 ||
+      !is.data.frame(VehicleJourneys) || nrow(VehicleJourneys) == 0) {
+    return(NULL)
+  }
 
   # select holidays to use
   if (scotland) {
@@ -74,16 +84,24 @@ transxchange_export <- function(obj,
       VehicleJourneys$JourneyPatternRef[1] = vjna[1]
     }
 
-    for(jpri in seq(2,length(VehicleJourneys$JourneyPatternRef))){
-      if(is.na(VehicleJourneys$JourneyPatternRef[jpri])){
-        VehicleJourneys$JourneyPatternRef[jpri] <- VehicleJourneys$JourneyPatternRef[jpri - 1]
+    if (length(VehicleJourneys$JourneyPatternRef) >= 2) {
+      for (jpri in seq.int(2L, length(VehicleJourneys$JourneyPatternRef))) {
+        if (is.na(VehicleJourneys$JourneyPatternRef[jpri])) {
+          VehicleJourneys$JourneyPatternRef[jpri] <- VehicleJourneys$JourneyPatternRef[jpri - 1]
+        }
       }
     }
 
   }
   VehicleJourneys <- VehicleJourneys[!is.na(VehicleJourneys$JourneyPatternRef), ]
+  if (nrow(VehicleJourneys) == 0) {
+    return(NULL)
+  }
   Services_main$StartDate <- as.Date(Services_main$StartDate)
   Services_main$EndDate <- as.Date(Services_main$EndDate)
+  if (is.na(Services_main$StartDate[1]) || is.na(Services_main$EndDate[1])) {
+    return(NULL)
+  }
 
   # Remove Bookeable Services
   if (inherits(VehicleJourneys_notes, "data.frame")) {
@@ -339,39 +357,58 @@ transxchange_export <- function(obj,
   # agency_id, agency_name, agency_url, agency_timezone
 
   # Check which code is used
-  if(is.null(Operators)){
+  if (is.null(Operators) || !is.data.frame(Operators) || nrow(Operators) == 0) {
+    routes$agency_id[is.na(routes$agency_id) | !nzchar(routes$agency_id)] <- "Unknown"
     agency_id <- unique(routes$agency_id)
     agency_name <- rep("Unknown Operator", length(agency_id))
   } else {
     # RegisteredOperatorRef is an IDREF to Operator/@id (often a local value
     # like "O1", "2", or a UUID); resolve it to the NationalOperatorCode so
     # agency_ids are meaningful and consistent across files
-    if (!is.null(Operators$OperatorID) &&
-        !all(routes$agency_id %in% Operators$NationalOperatorCode) &&
-        all(routes$agency_id %in% Operators$OperatorID)) {
-      noc_map <- ifelse(is.na(Operators$NationalOperatorCode) | Operators$NationalOperatorCode == "",
-                        Operators$OperatorCode, Operators$NationalOperatorCode)
+    noc_map <- ifelse(is.na(Operators$NationalOperatorCode) | !nzchar(Operators$NationalOperatorCode),
+                      Operators$OperatorCode, Operators$NationalOperatorCode)
+    if (all(is.na(routes$agency_id) | !nzchar(routes$agency_id)) && nrow(Operators) == 1) {
+      fallback_id <- noc_map[1]
+      if (is.na(fallback_id) || !nzchar(fallback_id)) fallback_id <- Operators$OperatorID[1]
+      if (is.na(fallback_id) || !nzchar(fallback_id)) fallback_id <- "Unknown"
+      routes$agency_id <- fallback_id
+    } else if (!is.null(Operators$OperatorID) &&
+               !all(routes$agency_id %in% Operators$NationalOperatorCode) &&
+               all(routes$agency_id %in% Operators$OperatorID)) {
       routes$agency_id <- noc_map[match(routes$agency_id, Operators$OperatorID)]
     }
-    if (all(routes$agency_id %in% Operators$NationalOperatorCode)) {
+    if (all(routes$agency_id %in% Operators$NationalOperatorCode) &&
+        !anyNA(Operators$NationalOperatorCode) && all(nzchar(Operators$NationalOperatorCode))) {
       agency_id <- Operators$NationalOperatorCode
-    } else if (all(routes$agency_id %in% Operators$OperatorCode)) {
+    } else if (all(routes$agency_id %in% Operators$OperatorCode) &&
+               !anyNA(Operators$OperatorCode) && all(nzchar(Operators$OperatorCode))) {
       agency_id <- Operators$OperatorCode
     } else {
-      if (length(unique(routes$agency_id)) == 1 & length(unique(Operators$NationalOperatorCode)) == 1) {
+      if (length(unique(routes$agency_id)) == 1 && length(unique(Operators$NationalOperatorCode)) == 1) {
         agency_id <- unique(routes$agency_id)
       } else {
         stop("Unable to match OperatorCode between Services_main and Operators")
       }
     }
+    agency_id[is.na(agency_id) | !nzchar(agency_id)] <- "Unknown"
+    routes$agency_id[is.na(routes$agency_id) | !nzchar(routes$agency_id)] <- "Unknown"
 
     if (is.null(Operators$TradingName)) {
       agency_name <- Operators$OperatorShortName
     } else {
-      agency_name <- ifelse(is.na(Operators$TradingName),
+      agency_name <- ifelse(is.na(Operators$TradingName) | !nzchar(Operators$TradingName),
                             Operators$OperatorShortName,
                             Operators$TradingName)
     }
+    if (!is.null(Operators$OperatorNameOnLicence)) {
+      agency_name <- ifelse(is.na(agency_name) | !nzchar(agency_name),
+                            Operators$OperatorNameOnLicence,
+                            agency_name)
+    }
+    agency_name <- ifelse(is.na(agency_name) | !nzchar(agency_name),
+                          ifelse(is.na(agency_id) | !nzchar(agency_id),
+                                 "Unknown Operator", agency_id),
+                          agency_name)
   }
 
   # Correct operators known to declare the wrong Mode. This has to come after
@@ -409,8 +446,8 @@ transxchange_export <- function(obj,
     return(aid)
   }
 
-  for (j in seq(1, nrow(agency))) {
-    if (agency$agency_id[j] == "O1") {
+  for (j in seq_len(nrow(agency))) {
+    if (!is.na(agency$agency_id[j]) && agency$agency_id[j] == "O1") {
       aid <- name2id(agency$agency_name[j])
       agency$agency_id[j] <- aid
       routes$agency_id[routes$agency_id == "O1"] <- aid
@@ -706,6 +743,9 @@ transxchange_export <- function(obj,
   # Step 7: Make stop_times
 
   stop_times <- make_stop_times(jps = JourneyPatternSections, trips = trips, ss = StandardService)
+  if (is.null(stop_times) || nrow(stop_times) == 0) {
+    return(NULL)
+  }
   # stop_times <- check_stop_times(stop_times)
 
   # rebuild ids

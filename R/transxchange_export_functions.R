@@ -465,7 +465,7 @@ expand_stop_times2 <- function(i, jps, trips) {
   }
 
 
-  jps_sub$To.SequenceNumber <- seq(2, nrow(jps_sub) + 1)
+  jps_sub$To.SequenceNumber <- seq.int(2L, nrow(jps_sub) + 1L)
   st_sub <- jps_sub[, c("To.StopPointRef", "To.Activity", "To.SequenceNumber",
                         "JourneyPatternID", "To.WaitTime", "To.TimingStatus",
                         "RunTime","From.WaitTime")]
@@ -663,8 +663,19 @@ make_stop_times <- function(jps, trips, ss) {
                           by = c("JPS_id" = "JourneyPatternSectionRefs"))
   jps <- split(jps, jps$JourneyPatternID)
 
-  stop_times <- lapply(seq(1, length(jps)), expand_stop_times2, jps = jps, trips = trips)
-  stop_times <- stop_times[sapply(stop_times, nrow) > 0] # edge case where jps has times but no trips are recorded
+  stop_times <- lapply(seq_along(jps), expand_stop_times2, jps = jps, trips = trips)
+  stop_times <- stop_times[vapply(stop_times, nrow, integer(1)) > 0] # edge case where jps has times but no trips are recorded
+  if (length(stop_times) == 0) {
+    return(data.frame(
+      trip_id = character(0),
+      arrival_time = character(0),
+      departure_time = character(0),
+      stop_id = character(0),
+      stop_sequence = character(0),
+      timepoint = integer(0),
+      stringsAsFactors = FALSE
+    ))
+  }
   stop_times <- dplyr::bind_rows(stop_times)
   return(stop_times)
 }

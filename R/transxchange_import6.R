@@ -177,7 +177,7 @@ txc_import_single <- function(xml, file, run_debug = TRUE,
 
   ## JourneyPatternSections ##########################################
   JourneyPatternSections <- xml2::xml_child(xml, "d1:JourneyPatternSections")
-  if(length(JourneyPatternSections) > 0){
+  if (xml2::xml_length(JourneyPatternSections) > 0) {
     JourneyPatternSections <- import_journeypatternsections(journeypatternsections = JourneyPatternSections)
   } else {
     JourneyPatternSections <- NULL
@@ -197,7 +197,7 @@ txc_import_single <- function(xml, file, run_debug = TRUE,
       stop("More than one service")
     }
   }
-  if(length(Services) > 0){
+  if (xml2::xml_length(Services) > 0) {
     Services <- import_services(Services, full_import = full_import)
     StandardService <- Services$StandardService
     Services_main <- Services$Services_main
@@ -242,20 +242,21 @@ txc_import_single <- function(xml, file, run_debug = TRUE,
 
   ## Operators ##########################################
   Operators <- xml2::xml_child(xml, "d1:Operators")
-  if(length(Operators) == 0){
+  if (xml2::xml_length(Operators) == 0) {
     # Operators missing
     Operators <- NULL
   } else {
     Operators <- import_operators(operators = Operators)
-    if (nrow(Operators) != 1) {
+    if (is.null(Operators) || nrow(Operators) == 0) {
+      Operators <- NULL
+    } else if (nrow(Operators) != 1) {
+      Operators_all <- Operators
       Operators <- Operators[Operators$OperatorCode %in% Services_main$RegisteredOperatorRef |
                                Operators$OperatorID %in% Services_main$RegisteredOperatorRef, ]
       if (nrow(Operators) != 1) {
         message("Can't match operators to services, forcing link")
         if (nrow(Operators) == 0) {
-          Operators <- xml2::xml_child(xml, "d1:Operators")
-          Operators <- import_operators(Operators)
-          Operators <- Operators[1, ]
+          Operators <- Operators_all[1, , drop = FALSE]
           Services_main$RegisteredOperatorRef <- Operators$OperatorCode
         } else {
           stop("Can't force realtionship between Operators and Services")

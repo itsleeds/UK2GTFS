@@ -351,6 +351,12 @@ transxchange2gtfs <- function(path_in,
     message("All files converted")
   }
 
+  if (length(gtfs_all) == 0) {
+    warning("No GTFS data converted from input files")
+    attr(gtfs_all, "conversion_report") <- report
+    return(gtfs_all)
+  }
+
   if(!silent){ message(paste0(Sys.time(), " Merging GTFS objects"))}
 
   gtfs_merged <- try(gtfs_merge(gtfs_all, force = force_merge, quiet = !silent))
@@ -455,7 +461,9 @@ txc_export_weights <- function(res_all) {
     if (!is.list(x)) {
       return(0)
     }
-    nrow(x$JourneyPatternSections) + nrow(x$VehicleJourneys)
+    n_jps <- if (is.data.frame(x$JourneyPatternSections)) nrow(x$JourneyPatternSections) else 0L
+    n_vj <- if (is.data.frame(x$VehicleJourneys)) nrow(x$VehicleJourneys) else 0L
+    as.numeric(n_jps + n_vj)
   }, numeric(1))
 }
 

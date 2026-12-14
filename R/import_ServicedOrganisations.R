@@ -23,7 +23,7 @@ import_ServicedOrganisations <- function(ServicedOrganisations, full_import = FA
     }
   }
   result <- list()
-  for (i in seq(1, xml2::xml_length(ServicedOrganisations))) {
+  for (i in seq_len(xml2::xml_length(ServicedOrganisations))) {
     sub <- xml2::xml_child(ServicedOrganisations, i)
     OrganisationCode <- import_simple(sub, ".//d1:OrganisationCode")
 
