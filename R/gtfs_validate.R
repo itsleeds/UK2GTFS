@@ -874,8 +874,18 @@ gtfs_validate_internal <- function(gtfs, good_news = FALSE) {
 gtfs_force_valid <- function(gtfs) {
   message("This function does not fix problems it just removes them")
 
-  # 1. Stops with missing lat/lon
-  gtfs$stops <- gtfs$stops[!is.na(gtfs$stops$stop_lon) & !is.na(gtfs$stops$stop_lat),]
+  # 1. Stops with missing lat/lon, invalid/duplicate stop_id, or missing stop_name
+  gtfs$stops <- gtfs$stops[!is.na(gtfs$stops$stop_lon) &
+                             !is.na(gtfs$stops$stop_lat) &
+                             !is.na(gtfs$stops$stop_id) &
+                             nzchar(trimws(as.character(gtfs$stops$stop_id))), ]
+  gtfs$stops <- dedupe_stops_by_id(gtfs$stops)
+  if ("stop_name" %in% names(gtfs$stops)) {
+    missing_name <- is.na(gtfs$stops$stop_name) | !nzchar(trimws(as.character(gtfs$stops$stop_name)))
+    if (any(missing_name)) {
+      gtfs$stops$stop_name[missing_name] <- as.character(gtfs$stops$stop_id[missing_name])
+    }
+  }
 
   # 2. Routes that have agency_id that doesn't exist in agency
   gtfs$routes <- gtfs$routes[gtfs$routes$agency_id %in%  gtfs$agency$agency_id,]
@@ -888,6 +898,14 @@ gtfs_force_valid <- function(gtfs) {
 
   # 5. Stop Times that have stops_id that doesn't exist in stops
   gtfs$stop_times <- gtfs$stop_times[gtfs$stop_times$stop_id %in%  gtfs$stops$stop_id,]
+
+  # 5b. Trips left with fewer than 2 stop_times after dropping unknown stops
+  stop_count <- data.table::as.data.table(gtfs$stop_times)[, .N, by = "trip_id"]
+  valid_trips <- stop_count[N >= 2L]$trip_id
+  if (!all(gtfs$trips$trip_id %in% valid_trips)) {
+    gtfs$trips <- gtfs$trips[gtfs$trips$trip_id %in% valid_trips, ]
+    gtfs$stop_times <- gtfs$stop_times[gtfs$stop_times$trip_id %in% gtfs$trips$trip_id, ]
+  }
 
   # 6. Calendar that have service_id that doesn't exist in trip
   gtfs$calendar <- gtfs$calendar[gtfs$calendar$service_id %in%  gtfs$trips$service_id,]

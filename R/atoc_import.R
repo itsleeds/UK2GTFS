@@ -161,7 +161,11 @@ importMSN <- function(file, silent = TRUE) {
     message(paste0(Sys.time(), " importing Physical Station"))
   }
   station <- raw[types == "A"]
-  station <- station[seq(from = 2, to = length(station))]
+  if (length(station) > 1L) {
+    station <- station[-1L]
+  } else {
+    station <- character(0)
+  }
 
 
   station <- iotools::dstrfw(
@@ -192,15 +196,14 @@ importMSN <- function(file, silent = TRUE) {
   # for some reason the coordinates are mangled
   #https://data.atoc.org/sites/all/themes/atoc/files/RSPS5046.pdf
   #east = Values are in 0.1 km units. Format is ‘1nnnn’ where nnnn is the distance in 0.1 km units.
-  station$`Ordnance Survey Grid Ref East` <- as.numeric(station$`Ordnance Survey Grid Ref East`)
-  station$`Ordnance Survey Grid Ref East` <- ifelse(
-    (0==station$`Ordnance Survey Grid Ref East`), NA, station$`Ordnance Survey Grid Ref East` * 100 - 1e6)
-
   #north = Values are in 0.1 km units. Format is ‘6nnnn’ where nnnn is the distance in 0.1 km units
-  station$`Ordnance Survey Grid Ref North` <- as.numeric(station$`Ordnance Survey Grid Ref North`)
-  station$`Ordnance Survey Grid Ref North` <- ifelse(
-    (0==station$`Ordnance Survey Grid Ref North` | 69999==station$`Ordnance Survey Grid Ref North`), NA,
-      station$`Ordnance Survey Grid Ref North` * 100 - 6e6)
+  east_raw <- suppressWarnings(as.numeric(station$`Ordnance Survey Grid Ref East`))
+  north_raw <- suppressWarnings(as.numeric(station$`Ordnance Survey Grid Ref North`))
+  invalid_coords <- is.na(east_raw) | is.na(north_raw) |
+    east_raw == 0 | north_raw == 0 | north_raw == 69999 |
+    (east_raw == 10000 & north_raw == 60000)
+  station$`Ordnance Survey Grid Ref East` <- ifelse(invalid_coords, NA_real_, east_raw * 100 - 1e6)
+  station$`Ordnance Survey Grid Ref North` <- ifelse(invalid_coords, NA_real_, north_raw * 100 - 6e6)
 
   station <- sf::st_as_sf(station,
     coords = c(   "Ordnance Survey Grid Ref East",

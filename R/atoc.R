@@ -198,11 +198,23 @@ atoc2gtfs <- function(path_in,
     }
     else
     {
+      # Fill any missing stop_names in stops_sf from stops_file before fallback
+      if ("stop_name" %in% names(stops_sf) && nrow(stops_file) > 0L) {
+        missing_name <- is.na(stops_sf$stop_name) | !nzchar(trimws(as.character(stops_sf$stop_name)))
+        if (any(missing_name)) {
+          idx <- match(stops_sf$stop_id[missing_name], stops_file$stop_id)
+          found <- !is.na(idx)
+          stops_sf$stop_name[missing_name][found] <- stops_file$stop_name[idx[found]]
+        }
+      }
       # Combine
-      stops_missing <- stops_file[!stops_file$stop_id %in% stops_sf$stop_id,]
+      stops_missing <- stops_file[!stops_file$stop_id %in% stops_sf$stop_id, , drop = FALSE]
       if(nrow(stops_missing) > 0){
         message("Adding ",nrow(stops_missing)," missing tiplocs, these may have unreliable location data")
-        stops <- rbind(stops_sf, stops_missing)
+        stops <- as.data.frame(
+          data.table::rbindlist(list(stops_sf, stops_missing), use.names = TRUE, fill = TRUE),
+          stringsAsFactors = FALSE
+        )
       } else {
         stops <- stops_sf
       }
@@ -210,6 +222,8 @@ atoc2gtfs <- function(path_in,
   } else {
     stops <- stops_sf
   }
+
+  stops <- clean_atoc_stops(stops)
 
 
   # Construct the GTFS
@@ -231,7 +245,7 @@ atoc2gtfs <- function(path_in,
   )
 
   # remove any unused stops
-  stops <- stops[stops$stop_id %in% stop_times$stop_id, ]
+  stops <- stops[stops$stop_id %in% stop_times$stop_id, , drop = FALSE]
 
   if ( nrow(stops)<=0 )
   {
@@ -251,17 +265,19 @@ atoc2gtfs <- function(path_in,
   rm(schedule)
   gc()
 
-  # TODO: check for stop_times that are not valid stops
-
   timetables$agency <- agency
-  timetables$stops <- stops
+  timetables$stops <- stops[stops$stop_id %in% timetables$stop_times$stop_id, , drop = FALSE]
 
   if (transfers) {
     if(!exists("station")){
       msn <- importMSN(files[grepl(".msn", files, ignore.case = TRUE)], silent = silent)
       station <- msn[[1]]
     }
-    timetables$transfers <- station2transfers(station = station, flf = flf)
+    tr <- station2transfers(station = station, flf = flf)
+    tr <- tr[tr$from_stop_id %in% timetables$stops$stop_id &
+               tr$to_stop_id %in% timetables$stops$stop_id, , drop = FALSE]
+    rownames(tr) <- NULL
+    timetables$transfers <- tr
   }
  
 

@@ -428,8 +428,7 @@ getCachedLocationData <- function(locations = "tiplocs")
     stops = locations
   }
 
-  stops$stop_lat <- round(stops$stop_lat, 5)
-  stops$stop_lon <- round(stops$stop_lon, 5)
+  stops <- clean_atoc_stops(stops, fill_names = FALSE)
 
   return (stops)
 }
