@@ -10,12 +10,13 @@ get_bank_holidays(
 )
 }
 \arguments{
-\item{url_ew}{url to ics file for England and Wales}
+\item{url_ew}{url (or local file path) to ics file for England and Wales}
 
-\item{url_scot}{url to ics file for Scotland}
+\item{url_scot}{url (or local file path) to ics file for Scotland}
 }
 \value{
-data frame
+data frame with columns `name`, `date`, `EnglandWales`, and
+  `Scotland`, or `NULL` if the calendars cannot be downloaded or read
 }
 \description{
 Downloads and formats the bank holiday calendar for use with TransXchange
@@ -24,6 +25,11 @@ data.
 \details{
 TransXchange records bank holidays by name (e.g. Christmas Day),
   some UK bank holidays move around, so this function downloads the official
-  bank holiday calendar. The official feed only covers a short period of time
-  so this may not be suitable for converting files from the past / future.
+  bank holiday calendar for both England and Wales and Scotland. Names are
+  mapped to TransXchange `BankHolidayStructure` names (including Scottish
+  holidays such as `Jan2ndScotland`, `StAndrewsDay`, and
+  `AugustBankHolidayScotland`, and displacement `*Holiday` variants when
+  fixed-date holidays fall on a weekend and are moved to a substitute day).
+  The official feed only covers a short period of time so this may not be
+  suitable for converting files from the past / future.
 }
