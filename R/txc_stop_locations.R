@@ -33,12 +33,13 @@ txc_collect_stop_locations <- function(res_all) {
 
 #' Convert, check and combine TransXchange stop definitions
 #'
-#' Grid references are converted from British National Grid (EPSG:27700) to
-#' WGS84, in one pass. Where a definition gives both, its own longitude and
-#' latitude are used. Positions outside a box around Great Britain and
-#' Ireland, and 0/0, are treated as absent. A stop defined by several files
-#' takes the median of their positions; txc_spread_m records how far apart
-#' they were.
+#' Grid references are converted from British National Grid (EPSG:27700) or
+#' Irish Grid (EPSG:29902, when `grid_type == "IrishOS"` or unspecified for NI
+#' `7000...` stops) to WGS84, in one pass per CRS. Where a definition gives
+#' both, its own longitude and latitude are used. Positions outside a box around
+#' Great Britain and Ireland, and 0/0, are treated as absent. A stop defined by
+#' several files takes the median of their positions; txc_spread_m records how
+#' far apart they were.
 #'
 #' @param locs data.frame as import_stop_locations(), stacked
 #' @noRd
@@ -51,14 +52,31 @@ txc_resolve_stop_locations <- function(locs) {
     return(out)
   }
   locs <- data.table::as.data.table(locs)
+  if (!"grid_type" %in% names(locs)) {
+    locs$grid_type <- NA_character_
+  }
   grid <- is.na(locs$lon) & !is.na(locs$easting) & !is.na(locs$northing) &
     locs$easting > 0 & locs$northing > 0
   if (any(grid)) {
-    p <- sf::st_as_sf(locs[grid, list(easting, northing)],
-                      coords = c("easting", "northing"), crs = 27700)
-    p <- sf::st_coordinates(sf::st_transform(p, 4326))
-    locs$lon[grid] <- p[, 1]
-    locs$lat[grid] <- p[, 2]
+    irish <- grid & (
+      (!is.na(locs$grid_type) & locs$grid_type == "IrishOS") |
+        (is.na(locs$grid_type) & grepl("^7000", locs$stop_id))
+    )
+    uk <- grid & !irish
+    if (any(uk)) {
+      p <- sf::st_as_sf(locs[uk, list(easting, northing)],
+                        coords = c("easting", "northing"), crs = 27700)
+      p <- sf::st_coordinates(sf::st_transform(p, 4326))
+      locs$lon[uk] <- p[, 1]
+      locs$lat[uk] <- p[, 2]
+    }
+    if (any(irish)) {
+      p <- sf::st_as_sf(locs[irish, list(easting, northing)],
+                        coords = c("easting", "northing"), crs = 29902)
+      p <- sf::st_coordinates(sf::st_transform(p, 4326))
+      locs$lon[irish] <- p[, 1]
+      locs$lat[irish] <- p[, 2]
+    }
   }
   ok <- !is.na(locs$lon) & !is.na(locs$lat) &
     locs$lon > -11 & locs$lon < 3 & locs$lat > 49 & locs$lat < 61.5

@@ -32,6 +32,10 @@
 #'   "auto" (default), "yes", "no". If "auto" and path_in ends with "S.zip"
 #'   Scottish bank holidays will be used, otherwise England and Wales bank
 #'   holidays are used.
+#' @param northern_ireland character, should Northern Ireland bank holidays be
+#'   used? Can be `"auto"` (default), `"yes"`, `"no"`. When `"auto"`, Northern
+#'   Ireland bank holidays are used if the feed's stops are Northern Ireland
+#'   stops (`7000...` ATCO codes) and `scotland` is not enabled.
 #' @param try_mode Logical, if TRUE import and conversion are wrapped in try
 #'   calls thus a failure on a single file will not cause the whole process to
 #'   fail. Warning this could result in a GTFS file with missing routes.
@@ -92,6 +96,7 @@ transxchange2gtfs <- function(path_in,
                               cal = get_bank_holidays(),
                               naptan = get_naptan(),
                               scotland = "auto",
+                              northern_ireland = "auto",
                               try_mode = TRUE,
                               force_merge = FALSE,
                               filter_duplicate_files = FALSE,
@@ -102,6 +107,7 @@ transxchange2gtfs <- function(path_in,
   checkmate::assert_numeric(ncores)
   checkmate::assert_logical(silent)
   checkmate::assert_character(scotland)
+  checkmate::assert_character(northern_ireland)
   checkmate::assert_file_exists(path_in)
   checkmate::assert_logical(try_mode)
   checkmate::assert_logical(filter_duplicate_files)
@@ -112,12 +118,16 @@ transxchange2gtfs <- function(path_in,
   }
 
   # Check calendar and naptan
-  if(!nrow(cal) > 0){
+  if (is.null(cal) || !nrow(cal) > 0) {
     stop("Calendar is missing")
   }
 
-  if (stop_locations != "txc" && !nrow(naptan) > 0) {
+  if (stop_locations == "naptan" && (is.null(naptan) || !nrow(naptan) > 0)) {
     stop("Naptan is missing")
+  }
+
+  if (!northern_ireland %in% c("auto", "yes", "no")) {
+    stop("Unknown value for northern_ireland, can be 'yes' 'no' or 'auto'")
   }
 
   # Are we in Scotland?
@@ -182,6 +192,7 @@ transxchange2gtfs <- function(path_in,
     filter_date = if (filter_duplicate_files) as.character(filter_date) else "",
     stop_locations = stop_locations,
     scotland = scotland,
+    northern_ireland = northern_ireland,
     bank_holidays = if (is.data.frame(cal) && nrow(cal)) {
       paste0(nrow(cal), " dates, ", min(cal$date, na.rm = TRUE), " to ",
              max(cal$date, na.rm = TRUE))
@@ -232,12 +243,15 @@ transxchange2gtfs <- function(path_in,
       message(paste(res_all_message, collapse = ",  "))
     }
     txc_locations <- txc_collect_stop_locations(res_all)
+    ni <- txc_is_northern_ireland(northern_ireland, scotland, txc_locations, res_all)
+    report$settings$value[report$settings$setting == "northern_ireland"] <- as.character(ni)
     message(paste0(Sys.time(), " Converting to GTFS, single core"))
     gtfs_all <- purrr::map(res_all,
                           transxchange_export_try,
                           run_debug = TRUE,
                           cal = cal,
                           scotland = scotland,
+                          northern_ireland = ni,
                           try_mode = try_mode,
                           .progress = TRUE)
   } else {
@@ -285,6 +299,8 @@ transxchange2gtfs <- function(path_in,
       message("All files imported")
     }
     txc_locations <- txc_collect_stop_locations(res_all)
+    ni <- txc_is_northern_ireland(northern_ireland, scotland, txc_locations, res_all)
+    report$settings$value[report$settings$setting == "northern_ireland"] <- as.character(ni)
 
     # NAPTAN is no longer needed in the workers at all: the export emits bare
     # stop_ids and the stop columns are joined on once, below, after merging.
@@ -298,6 +314,7 @@ transxchange2gtfs <- function(path_in,
                                  run_debug = TRUE,
                                  cal = cal,
                                  scotland = scotland,
+                                 northern_ireland = ni,
                                  try_mode = try_mode,
                                  .progress = TRUE)
     gtfs_all <- gtfs_all[order(export_order)] # back into file order
@@ -538,4 +555,36 @@ unzip_recursive <- function(path_in, exdir, silent = TRUE, max_zips = 100000L) {
   }
 
   invisible(exdir)
+}
+
+
+# Decide whether a converted TransXChange feed should use Northern Ireland bank
+# holidays. Returns TRUE when explicitly requested, or in "auto" mode when
+# Scotland is not selected and the stops carry Northern Ireland ATCO prefixes
+# (7000... bus stops or 9000[A-Z]... rail stops alongside 7000... stops).
+txc_is_northern_ireland <- function(northern_ireland, scotland,
+                                    txc_locations, res_all) {
+  if (northern_ireland == "yes") {
+    return(TRUE)
+  }
+  if (northern_ireland == "no" || isTRUE(scotland)) {
+    return(FALSE)
+  }
+  ids <- if (!is.null(txc_locations) && nrow(txc_locations) > 0) {
+    txc_locations$stop_id
+  } else {
+    unlist(lapply(res_all, function(x) {
+      if (is.list(x) && !is.null(x$StopPoints)) x$StopPoints$StopPointRef else NULL
+    }), use.names = FALSE)
+  }
+  ids <- unique(as.character(ids))
+  if (length(ids) == 0) {
+    return(FALSE)
+  }
+  ni <- any(grepl("^7000", ids)) &&
+    mean(grepl("^(7000|9000[A-Za-z])", ids)) > 0.5
+  if (ni) {
+    message("Using Northern Ireland Bank Holidays")
+  }
+  ni
 }

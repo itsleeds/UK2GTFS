@@ -48,6 +48,7 @@ transxchange_export_try <- function(obj,
                                     naptan = NULL,
                                     quiet = TRUE,
                                     scotland = FALSE,
+                                    northern_ireland = FALSE,
                                     try_mode = TRUE){
   if(try_mode){
     res <- try(transxchange_export(obj = obj,
@@ -55,7 +56,8 @@ transxchange_export_try <- function(obj,
                                    cal = cal,
                                    naptan = naptan,
                                    quiet = quiet,
-                                   scotland = scotland))
+                                   scotland = scotland,
+                                   northern_ireland = northern_ireland))
     if("try-error" %in% class(res)){
       return(paste0(obj$filename," with error ",res[1]))
     } else {
@@ -67,7 +69,8 @@ transxchange_export_try <- function(obj,
                                    cal = cal,
                                    naptan = naptan,
                                    quiet = quiet,
-                                   scotland = scotland)
+                                   scotland = scotland,
+                                   northern_ireland = northern_ireland)
     return(res)
   }
 }

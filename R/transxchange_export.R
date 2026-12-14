@@ -15,7 +15,8 @@ transxchange_export <- function(obj,
                                 cal = get_bank_holidays(),
                                 naptan = NULL,
                                 quiet = TRUE,
-                                scotland = FALSE) {
+                                scotland = FALSE,
+                                northern_ireland = FALSE) {
   JourneyPatternSections <- obj[["JourneyPatternSections"]]
   Operators <- obj[["Operators"]]
   Routes <- obj[["Routes"]]
@@ -33,7 +34,9 @@ transxchange_export <- function(obj,
   ServicedOrganisations <- obj[["ServicedOrganisations"]]
 
   # select holidays to use
-  if (scotland) {
+  if (northern_ireland && "NorthernIreland" %in% names(cal)) {
+    cal <- cal[cal$NorthernIreland, ]
+  } else if (scotland) {
     cal <- cal[cal$Scotland, ]
   } else {
     cal <- cal[cal$EnglandWales, ]
