@@ -166,6 +166,18 @@ gtfs_read <- function(path){
         shape_dist_traveled = "numeric"))
   }
 
+  if(checkmate::test_file_exists(file.path(tmp_folder,"transfers.txt"))){
+    gtfs$transfers <- read_table("transfers.txt",
+      c(from_stop_id = "character",
+        to_stop_id = "character",
+        from_route_id = "character",
+        to_route_id = "character",
+        from_trip_id = "character",
+        to_trip_id = "character",
+        transfer_type = "integer",
+        min_transfer_time = "integer"))
+  }
+
 
   #load any other tables in the .zip file
   filenamesOnly <- tools::file_path_sans_ext(basename(files))

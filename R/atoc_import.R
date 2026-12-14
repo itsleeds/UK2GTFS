@@ -72,48 +72,73 @@ importALF <- function(file) {
 #' @export
 #'
 importFLF <- function(file) {
+  lines <- readLines(file, warn = FALSE)
+  trimmed <- trimws(lines)
+  # Drop blank lines, /!! comment lines, and END plus anything after END
+  end_row <- which(trimmed == "END")
+  if (length(end_row) > 0) {
+    lines <- lines[seq_len(end_row[1] - 1L)]
+    trimmed <- trimmed[seq_len(end_row[1] - 1L)]
+  }
+  keep <- nzchar(trimmed) & !startsWith(trimmed, "/!!")
+  lines <- lines[keep]
+
+  if (length(lines) == 0) {
+    return(data.frame(
+      Type = character(),
+      Mode = character(),
+      from = character(),
+      to = character(),
+      time = numeric(),
+      units = character(),
+      stringsAsFactors = FALSE
+    ))
+  }
+
   table <- utils::read.table(
-    file = file,
+    text = lines,
     sep = "",
     stringsAsFactors = FALSE,
     header = FALSE,
     fill = TRUE
   )
 
-  # remove end line
-  if (table[nrow(table), 1] == "END") {
-    table <- table[seq(from = 1, to = (nrow(table) - 1)), ]
-  }
-
-  #Detect Type of Input we have
-  if(ncol(table) == 4){
-    table = table[table$V1 != "/!!",]
-
-    # Remove everything after END
-    end_row <- which(table$V1 == "END")
-    if (length(end_row) > 0) {
-      # Keep only rows before the first occurrence of "END"
-      table <- table[1:(end_row[1] - 1), ]
+  # Detect wrapped 4-column records (3 physical lines per logical FLF record)
+  if (ncol(table) == 4) {
+    n_usable <- (nrow(table) %/% 3L) * 3L
+    if (n_usable == 0) {
+      return(data.frame(
+        Type = character(),
+        Mode = character(),
+        from = character(),
+        to = character(),
+        time = numeric(),
+        units = character(),
+        stringsAsFactors = FALSE
+      ))
     }
-
-    table = cbind(table[seq(1,nrow(table),by = 3),],
-                  table[seq(2,nrow(table),by = 3),],
-                  table[seq(3,nrow(table),by = 3),])
+    table <- table[seq_len(n_usable), , drop = FALSE]
+    table <- cbind(
+      table[seq(1, nrow(table), by = 3), , drop = FALSE],
+      table[seq(2, nrow(table), by = 3), , drop = FALSE],
+      table[seq(3, nrow(table), by = 3), , drop = FALSE]
+    )
     table[[1]] <- paste0(table[[1]], " ", table[[2]])
-    names(table) = c("Type","del1","Mode","del2","from","del3","to","del4","time","units","del5","del6")
-    table$time = as.numeric(table$time)
-
+    names(table) <- c(
+      "Type", "del1", "Mode", "del2", "from", "del3",
+      "to", "del4", "time", "units", "del5", "del6"
+    )
   } else {
-    # Bind together a few columns
     table[[1]] <- paste0(table[[1]], " ", table[[2]])
     names(table) <- c(
       "Type", "del1", "Mode", "del2", "from", "del3",
       "to", "del4", "time", "units"
     )
-
   }
 
-  table <- table[, c("Type", "Mode", "from", "to", "time", "units")]
+  table$time <- suppressWarnings(as.numeric(table$time))
+  table <- table[, c("Type", "Mode", "from", "to", "time", "units"), drop = FALSE]
+  rownames(table) <- NULL
 
   return(table)
 }

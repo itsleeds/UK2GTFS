@@ -322,6 +322,10 @@ gtfs_validate_internal <- function(gtfs, good_news = FALSE) {
   check_fk("frequencies", "trip_id", "trips", "trip_id")
   check_fk("transfers", "from_stop_id", "stops", "stop_id")
   check_fk("transfers", "to_stop_id", "stops", "stop_id")
+  check_fk("transfers", "from_route_id", "routes", "route_id", allow_blank = TRUE)
+  check_fk("transfers", "to_route_id", "routes", "route_id", allow_blank = TRUE)
+  check_fk("transfers", "from_trip_id", "trips", "trip_id", allow_blank = TRUE)
+  check_fk("transfers", "to_trip_id", "trips", "trip_id", allow_blank = TRUE)
   check_fk("pathways", "from_stop_id", "stops", "stop_id")
   check_fk("pathways", "to_stop_id", "stops", "stop_id")
   check_fk("fare_attributes", "agency_id", "agency", "agency_id",
@@ -730,6 +734,14 @@ gtfs_validate_internal <- function(gtfs, good_news = FALSE) {
       note("Error", "transfers", sum(bad),
            " negative min_transfer_time value(s)")
     }
+    if (has_col("transfers", "transfer_type")) {
+      tt <- suppressWarnings(as.integer(gtfs$transfers$transfer_type))
+      missing_mt <- !is.na(tt) & tt == 2L & is.na(mt)
+      if (any(missing_mt)) {
+        note("Error", "transfers", sum(missing_mt),
+             " row(s) with transfer_type = 2 missing min_transfer_time")
+      }
+    }
   }
 
   # shapes
@@ -899,6 +911,34 @@ gtfs_force_valid <- function(gtfs) {
   # that reference stops, routes or trips that don't exist. Dangling
   # references make the feed invalid and may be rejected by routing engines.
   gtfs <- gtfs_prune_orphans(gtfs)
+
+  if ("transfers" %in% names(gtfs) && !is.null(gtfs$transfers) &&
+      nrow(gtfs$transfers) > 0) {
+    tr <- gtfs$transfers
+    keep <- rep(TRUE, nrow(tr))
+    if ("transfer_type" %in% names(tr)) {
+      tt <- suppressWarnings(as.integer(tr$transfer_type))
+      keep <- keep & (is.na(tt) | tt %in% 0:5)
+    }
+    if ("min_transfer_time" %in% names(tr)) {
+      mt <- suppressWarnings(as.numeric(tr$min_transfer_time))
+      keep <- keep & (is.na(mt) | mt >= 0)
+      if ("transfer_type" %in% names(tr)) {
+        tt <- suppressWarnings(as.integer(tr$transfer_type))
+        keep <- keep & !(!is.na(tt) & tt == 2L & is.na(mt))
+      }
+    }
+    tr <- tr[keep, , drop = FALSE]
+    key_cols <- intersect(
+      c("from_stop_id", "to_stop_id", "from_route_id", "to_route_id",
+        "from_trip_id", "to_trip_id"),
+      names(tr)
+    )
+    if (length(key_cols) > 0 && nrow(tr) > 0) {
+      tr <- tr[!duplicated(tr[, key_cols, drop = FALSE]), , drop = FALSE]
+    }
+    gtfs$transfers <- tr
+  }
 
   return(gtfs)
 }

@@ -99,13 +99,30 @@ gtfs_prune_orphans <- function(gtfs) {
     }
   }
 
+  # empty/NA foreign keys mean "applies to all" in optional/fare tables, keep them
+  blank_or <- function(x, valid) is.na(x) | x == "" | x %in% valid
+
   # ---- stop references ----
   if (has("stops")) {
-    valid_stops <- unique(gtfs$stops$stop_id)
+    valid_stops <- unique(gtfs$stops$stop_id[!is.na(gtfs$stops$stop_id) &
+                                               nzchar(gtfs$stops$stop_id)])
 
     if (has("transfers")) {
-      gtfs$transfers <- gtfs$transfers[gtfs$transfers$from_stop_id %in% valid_stops &
-                                         gtfs$transfers$to_stop_id %in% valid_stops, ]
+      tr <- gtfs$transfers
+      keep <- tr$from_stop_id %in% valid_stops & tr$to_stop_id %in% valid_stops
+      if (has("routes") && "from_route_id" %in% names(tr)) {
+        keep <- keep & blank_or(tr$from_route_id, unique(gtfs$routes$route_id))
+      }
+      if (has("routes") && "to_route_id" %in% names(tr)) {
+        keep <- keep & blank_or(tr$to_route_id, unique(gtfs$routes$route_id))
+      }
+      if (has("trips") && "from_trip_id" %in% names(tr)) {
+        keep <- keep & blank_or(tr$from_trip_id, unique(gtfs$trips$trip_id))
+      }
+      if (has("trips") && "to_trip_id" %in% names(tr)) {
+        keep <- keep & blank_or(tr$to_trip_id, unique(gtfs$trips$trip_id))
+      }
+      gtfs$transfers <- tr[keep, ]
     }
 
     if (has("pathways")) {
@@ -117,9 +134,6 @@ gtfs_prune_orphans <- function(gtfs) {
       gtfs$stop_areas <- gtfs$stop_areas[gtfs$stop_areas$stop_id %in% valid_stops, ]
     }
   }
-
-  # empty/NA foreign keys mean "applies to all" in the fare tables, keep them
-  blank_or <- function(x, valid) is.na(x) | x == "" | x %in% valid
 
   # ---- GTFS v1 fares ----
   if (has("fare_rules")) {
