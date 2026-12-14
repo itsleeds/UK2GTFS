@@ -391,13 +391,7 @@ txc_filter_files <- function(files, date = Sys.Date(), ncores = 1, quiet = TRUE,
     meta
   }
 
-  if (ncores > 1) {
-    oldplan <- future::plan(future::multisession, workers = ncores)
-    on.exit(future::plan(oldplan), add = TRUE)
-    meta <- furrr::future_map(files, read_meta)
-  } else {
-    meta <- purrr::map(files, read_meta)
-  }
+  meta <- uk2gtfs_map(files, read_meta, ncores = ncores)
   meta <- dplyr::bind_rows(meta)
 
   # clean up the metadata, filling in unusable values

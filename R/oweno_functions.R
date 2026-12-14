@@ -25,27 +25,7 @@ duplicateItems <- function( dt, split_attribute, ncores=1, indexStart=1 )
   }
 
 
-  if (ncores == 1) {
-    #duplicates <- pbapply::pblapply(dt_split, duplicate_int)
-    duplicates <- purrr::map(dt_split, duplicate_int)
-  } else {
-    # cl <- parallel::makeCluster(ncores)
-    # parallel::clusterEvalQ(cl, {
-    #   #put any setup required for all worker processes in here
-    #   options( UK2GTFS_opt_updateCachedDataOnLibaryLoad = FALSE )
-    #   loadNamespace("UK2GTFS")
-    # })
-    #
-    # duplicates <- pbapply::pblapply(dt_split,
-    #                                 duplicate_int,
-    #                                 cl = cl)
-    # parallel::stopCluster(cl)
-    # rm(cl)
-    old_plan <- future::plan(future::multisession, workers = ncores)
-    on.exit(future::plan(old_plan), add = TRUE)
-    duplicates <- furrr::future_map(dt_split, duplicate_int)
-
-  }
+  duplicates <- uk2gtfs_map(dt_split, duplicate_int, ncores = ncores)
 
   duplicates <- data.table::rbindlist(duplicates, use.names=FALSE)
 

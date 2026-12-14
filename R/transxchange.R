@@ -246,80 +246,47 @@ transxchange2gtfs <- function(path_in,
     # One worker pool for both passes. Starting it costs a second or two per
     # call, and this used to shut it down between the import and the export
     # and pay for it twice.
-    old_plan <- future::plan(future::multisession, workers = ncores)
-    on.exit(future::plan(old_plan), add = TRUE)
+    uk2gtfs_with_multisession(ncores, {
+      import_order <- txc_balance_order(file.size(files), ncores)
+      res_all <- furrr::future_map(.x = files[import_order],
+                                   .f = transxchange_import_try,
+                                   run_debug = TRUE,
+                                   full_import = FALSE,
+                                   try_mode = try_mode,
+                                   .progress = TRUE)
+      res_all <- res_all[order(import_order)] # back into file order
 
-    import_order <- txc_balance_order(file.size(files), ncores)
-    res_all <- furrr::future_map(.x = files[import_order],
-                             .f = transxchange_import_try,
-                             run_debug = TRUE,
-                             full_import = FALSE,
-                             try_mode = try_mode,
-                             .progress = TRUE)
-    res_all <- res_all[order(import_order)] # back into file order
+      res_all <- txc_flatten_multiservice(res_all)
 
-    res_all <- txc_flatten_multiservice(res_all)
+      res_all_message <- res_all[sapply(res_all, class) == "character"]
+      res_all <- res_all[sapply(res_all, class) == "list"]
+      if (length(res_all_message) > 0) {
+        message(" ")
+        message("Failed to import files: ")
+        res_all_message <- unlist(res_all_message)
+        message(paste(res_all_message, collapse = ",  "))
+      } else {
+        message(" ")
+        message("All files imported")
+      }
+      txc_locations <- txc_collect_stop_locations(res_all)
 
-    # pb <- utils::txtProgressBar(max = length(files), style = 3)
-    # progress <- function(n) utils::setTxtProgressBar(pb, n)
-    # opts <- list(progress = progress, preschedule = FALSE)
-    # cl <- parallel::makeCluster(ncores)
-    # doSNOW::registerDoSNOW(cl)
-    # boot <- foreach::foreach(i = seq_len(length(files)), .options.snow = opts)
-    # res_all <- foreach::`%dopar%`(boot, {
-    #     UK2GTFS:::transxchange_import_try(files[i],
-    #                           try_mode = try_mode)
-    # })
-    # parallel::stopCluster(cl)
-    # rm(cl, boot, opts, pb, progress)
-
-    res_all_message <- res_all[sapply(res_all, class) == "character"]
-    res_all <- res_all[sapply(res_all, class) == "list"]
-    if(length(res_all_message) > 0){
+      # NAPTAN is no longer needed in the workers at all: the export emits bare
+      # stop_ids and the stop columns are joined on once, below, after merging.
+      # That removes the trimming step this used to need.
       message(" ")
-      message("Failed to import files: ")
-      res_all_message <- unlist(res_all_message)
-      message(paste(res_all_message, collapse = ",  "))
-    } else {
-      message(" ")
-      message("All files imported")
-    }
-    txc_locations <- txc_collect_stop_locations(res_all)
+      message(paste0(Sys.time(), " Converting to GTFS, multicore"))
 
-    # NAPTAN is no longer needed in the workers at all: the export emits bare
-    # stop_ids and the stop columns are joined on once, below, after merging.
-    # That removes the trimming step this used to need.
-    message(" ")
-    message(paste0(Sys.time(), " Converting to GTFS, multicore"))
-
-    export_order <- txc_balance_order(txc_export_weights(res_all), ncores)
-    gtfs_all <- furrr::future_map(.x = res_all[export_order],
-                                 .f = transxchange_export_try,
-                                 run_debug = TRUE,
-                                 cal = cal,
-                                 scotland = scotland,
-                                 try_mode = try_mode,
-                                 .progress = TRUE)
-    gtfs_all <- gtfs_all[order(export_order)] # back into file order
-
-
-    # pb <- utils::txtProgressBar(min = 0, max = length(res_all), style = 3)
-    # progress <- function(n) utils::setTxtProgressBar(pb, n)
-    # opts <- list(progress = progress, preschedule = FALSE)
-    # cl <- parallel::makeCluster(ncores)
-    # doSNOW::registerDoSNOW(cl)
-    # boot <- foreach::foreach(i = seq_len(length(res_all)), .options.snow = opts)
-    # gtfs_all <- foreach::`%dopar%`(boot, {
-    #     UK2GTFS:::transxchange_export_try(res_all[[i]],
-    #                       cal = cal,
-    #                       naptan = naptan_trim,
-    #                       scotland = scotland,
-    #                       try_mode = try_mode)
-    #   # setTxtProgressBar(pb, i)
-    # })
-    #
-    # parallel::stopCluster(cl)
-    # rm(cl, boot, opts, pb, progress)
+      export_order <- txc_balance_order(txc_export_weights(res_all), ncores)
+      gtfs_all <- furrr::future_map(.x = res_all[export_order],
+                                    .f = transxchange_export_try,
+                                    run_debug = TRUE,
+                                    cal = cal,
+                                    scotland = scotland,
+                                    try_mode = try_mode,
+                                    .progress = TRUE)
+      gtfs_all <- gtfs_all[order(export_order)] # back into file order
+    })
   }
 
   unlink(file.path(tempdir(), "txc"), recursive = TRUE)
