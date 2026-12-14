@@ -16,7 +16,7 @@ import_simple <- function(xml1, nm) {
 #' @noRd
 import_vialoop <- function(xml1, nm) {
   res <- list()
-  for (i in seq(1, xml2::xml_length(xml1))) {
+  for (i in seq_len(xml2::xml_length(xml1))) {
     chld <- xml2::xml_child(xml1, i)
     chld <- xml2::xml_text(xml2::xml_child(chld, nm))
     if (length(chld) == 0) {
@@ -37,7 +37,7 @@ import_vialoop <- function(xml1, nm) {
 #' @noRd
 import_simple_xml <- function(xml1, nm) {
   if (length(xml1) == 0) {
-    return(xml1)
+    return(character(0))
   }
 
   nodes <- xml2::xml_find_first(xml1, nm)
