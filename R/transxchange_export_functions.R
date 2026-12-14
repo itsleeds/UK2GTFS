@@ -29,9 +29,19 @@ exclude_trips <- function(trip_sub, trip_exc) {
         trip_sub$EndDate <- min(trip_exc_sub$StartDate[
           trip_exc_sub$type == "end"]) - 1
       }
+      if (trip_sub$StartDate > trip_sub$EndDate) {
+        trip_sub$exclude_days <- NA
+        return(trip_sub[NULL, ])
+      }
       if ("middle" %in% trip_exc_sub$type) {
         exclude_days <- trip_exc_sub[trip_exc_sub$type == "middle", ]
-        trip_sub$exclude_days <- list(list_exclude_days(exclude_days))
+        exc <- list_exclude_days(exclude_days)
+        exc <- exc[!is.na(exc) & exc >= trip_sub$StartDate & exc <= trip_sub$EndDate]
+        if (length(exc) > 0) {
+          trip_sub$exclude_days <- list(exc)
+        } else {
+          trip_sub$exclude_days <- NA
+        }
       } else {
         trip_sub$exclude_days <- NA
       }
@@ -43,21 +53,30 @@ exclude_trips <- function(trip_sub, trip_exc) {
   return(trip_sub)
 }
 
+#' Expand start/end date range pairs into unique Date values
+#' @param start_dates Date vector of range starts
+#' @param end_dates Date vector of range ends
+#' @noRd
+expand_date_ranges <- function(start_dates, end_dates) {
+  res <- mapply(
+    function(ExStartTime, ExEndTime) {
+      if (!is.na(ExStartTime) && !is.na(ExEndTime) && ExEndTime >= ExStartTime) {
+        seq.Date(ExStartTime, ExEndTime, by = "days")
+      }
+    },
+    start_dates,
+    end_dates,
+    SIMPLIFY = FALSE
+  )
+  unique(as.Date(unlist(res), origin = "1970-01-01"))
+}
+
 #' list exclude days
 #' ????
 #' @param exclude_days desc
 #' @noRd
 list_exclude_days <- function(exclude_days) {
-  res <- mapply(
-    function(ExStartTime, ExEndTime) {
-      seq(ExStartTime, ExEndTime, by = "days")
-    },
-    exclude_days$StartDate,
-    exclude_days$EndDate
-  )
-  res <- as.Date(unlist(res), origin = "1970-01-01")
-  res <- unique(res)
-  return(res)
+  expand_date_ranges(exclude_days$StartDate, exclude_days$EndDate)
 }
 
 #' include trips
@@ -106,14 +125,17 @@ include_trips <- function(trip_sub, trip_inc) {
     gaps <- gaps[days[lubridate::wday(gaps, week_start = 1)] == 1]
   }
 
+  prev <- trip_sub$exclude_days[[1]]
+  has_prev <- inherits(prev, "Date")
+  if (has_prev) {
+    prev <- prev[!is.na(prev) & prev >= start & prev <= end]
+  } else {
+    prev <- as.Date(character())
+  }
   if (length(gaps) > 0) {
-    prev <- trip_sub$exclude_days[[1]]
-    if (!inherits(prev, "Date")) {
-      prev <- as.Date(character())
-    } else {
-      prev <- prev[!is.na(prev)]
-    }
     trip_sub$exclude_days <- list(sort(unique(c(prev, gaps))))
+  } else if (has_prev) {
+    trip_sub$exclude_days <- if (length(prev) > 0) list(sort(unique(prev))) else NA
   }
 
   return(trip_sub)
@@ -124,18 +146,7 @@ include_trips <- function(trip_sub, trip_inc) {
 #' @param include_days desc
 #' @noRd
 list_include_days <- function(include_days) {
-  res <- mapply(
-    function(ExStartTime, ExEndTime) {
-      if (ExEndTime >= ExStartTime) {
-        seq.Date(ExStartTime, ExEndTime, by = "days")
-      }
-    },
-    include_days$StartDate,
-    include_days$EndDate
-  )
-  res <- as.Date(unlist(res), origin = "1970-01-01")
-  res <- unique(res)
-  return(res)
+  expand_date_ranges(include_days$StartDate, include_days$EndDate)
 }
 
 
