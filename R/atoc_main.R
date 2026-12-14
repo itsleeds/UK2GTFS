@@ -87,7 +87,7 @@ schedule2routes <- function(stop_times, stops, schedule, silent = TRUE, ncores =
 
   ### SECTION 3: ###############################################################################
 
-  calendar$trip_id <- 1:nrow(calendar)
+  calendar$trip_id <- seq_len(nrow(calendar))
   # calendar$service_id = 1:nrow(calendar)
 
 
@@ -101,6 +101,39 @@ schedule2routes <- function(stop_times, stops, schedule, silent = TRUE, ncores =
   #TODO if ncores > 1 this takes forever - the data being joined must somehow trigger massive memory copying ?
   #also sets the trip_id on stop_times
   stop_times <- duplicate_stop_times(calendar = calendar, stop_times = stop_times, ncores = 1)
+
+  # Remove stop_times referencing unknown/unlocated stops and drop any trips
+  # that end up with fewer than 2 calls so the output feed stays valid GTFS.
+  if (nrow(stop_times) > 0L) {
+    missing_stops <- unique(stop_times$stop_id[!stop_times$stop_id %in% stops$stop_id])
+    if (length(missing_stops) > 0L) {
+      sample_ids <- paste(utils::head(missing_stops, 10L), collapse = ", ")
+      if (length(missing_stops) > 10L) {
+        sample_ids <- paste0(sample_ids, " ... (", length(missing_stops), " total)")
+      }
+      warning(
+        length(missing_stops),
+        " stop_id(s) in stop_times were not found in stops (missing or unlocated TIPLOCs) and their stop_times have been removed: ",
+        sample_ids,
+        call. = FALSE
+      )
+      stop_times <- stop_times[stop_times$stop_id %in% stops$stop_id, ]
+    }
+  }
+
+  valid_trip_ids <- if (nrow(stop_times) > 0L) {
+    st_counts <- data.table::as.data.table(stop_times)[, .N, by = "trip_id"]
+    st_counts[N >= 2L]$trip_id
+  } else {
+    integer(0)
+  }
+  if (!all(calendar$trip_id %in% valid_trip_ids)) {
+    calendar <- calendar[calendar$trip_id %in% valid_trip_ids, ]
+    stop_times <- stop_times[stop_times$trip_id %in% valid_trip_ids, ]
+    cancellation_dates <- cancellation_dates[
+      cancellation_dates$service_id %in% calendar$service_id,
+    ]
+  }
 
 
   ### SECTION 5: ###############################################################################
@@ -140,8 +173,8 @@ schedule2routes <- function(stop_times, stops, schedule, silent = TRUE, ncores =
   routes <- trips
 
   routes <- dplyr::group_by(routes, `ATOC Code`, route_long_name, route_short_name, `Train Category`, route_type )
-  routes <- dplyr::summarise(routes)
-  routes$route_id <- 1:nrow(routes)
+  routes <- dplyr::summarise(routes, .groups = "drop")
+  routes$route_id <- seq_len(nrow(routes))
 
   #join route_id back into trip table
   trips <- dplyr::left_join(trips, routes, by = c("ATOC Code", "route_long_name", "route_short_name", "Train Category", "route_type"))

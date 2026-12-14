@@ -200,6 +200,26 @@ PUBLIC_SERVICE_CATEGORY = c("OL", "OU", "OO", "OW", "XC", "XD", "XI",
                             "XR", "XU", "XX", "XZ", "BR", "BS", "SS" )
 
 
+#' Deduplicate stops by stop_id, preferring rows with a non-empty stop_code
+#' @noRd
+dedupe_stops_by_id <- function(stops) {
+  if (!anyDuplicated(stops$stop_id)) {
+    return(stops)
+  }
+  if ("stop_code" %in% names(stops)) {
+    has_code <- !is.na(stops$stop_code) &
+      nzchar(trimws(as.character(stops$stop_code)))
+    has_name <- if ("stop_name" %in% names(stops)) {
+      !is.na(stops$stop_name) & nzchar(trimws(as.character(stops$stop_name)))
+    } else {
+      rep(FALSE, nrow(stops))
+    }
+    stops <- stops[order(!has_code, !has_name), ]
+  }
+  stops[!duplicated(stops$stop_id), ]
+}
+
+
 #' Clean simple errors from GTFS files
 #'
 #' @param gtfs gtfs list
@@ -224,10 +244,13 @@ PUBLIC_SERVICE_CATEGORY = c("OL", "OU", "OO", "OW", "XC", "XD", "XI",
 #' @export
 gtfs_clean <- function(gtfs, public_only =  FALSE) {
   n_trips_in <- if (is.null(gtfs$trips)) 0L else nrow(gtfs$trips)
-  # 0 Remove stops with no coordinates
+  # 0 Remove stops with no coordinates (and invalid/duplicate stop_ids)
   located <- !is.na(gtfs$stops$stop_lon) & !is.na(gtfs$stops$stop_lat)
   n_unlocated <- sum(!located)
   gtfs$stops <- gtfs$stops[located, ]
+  valid_id <- !is.na(gtfs$stops$stop_id) & nzchar(trimws(as.character(gtfs$stops$stop_id)))
+  gtfs$stops <- gtfs$stops[valid_id, ]
+  gtfs$stops <- dedupe_stops_by_id(gtfs$stops)
 
   # 1 Remove stop times with no locations. Said out loud: a stop missing from
   # the NaPTAN table a conversion used lands here, and every call at it goes.
@@ -238,12 +261,12 @@ gtfs_clean <- function(gtfs, public_only =  FALSE) {
   }
   gtfs$stop_times <- gtfs$stop_times[keep, ]
 
-  # 2 Remove trips with less than two stops
+  # 2 Remove trips with less than two stops (including trips with 0 remaining calls)
   stop_count <- gtfs$stop_times
   stop_count <- data.table::as.data.table(stop_count)
   stop_count <- stop_count[, .N, by = "trip_id"]
 
-  gtfs$trips <- gtfs$trips[!(gtfs$trips$trip_id %in% stop_count[N < 2]$trip_id), ]
+  gtfs$trips <- gtfs$trips[gtfs$trips$trip_id %in% stop_count[N >= 2]$trip_id, ]
   gtfs$stop_times <- gtfs$stop_times[gtfs$stop_times$trip_id %in% gtfs$trips$trip_id, ]
 
   # 3 Remove stops that are never used
