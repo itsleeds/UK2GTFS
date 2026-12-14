@@ -3,7 +3,8 @@
 .onLoad <- function(libname, pkgname){
 
   tryCatch({
-    if( TRUE == UK2GTFS_option_updateCachedDataOnLibaryLoad() )
+    if (isTRUE(UK2GTFS_option_updateCachedDataOnLibaryLoad()) &&
+        !nzchar(Sys.getenv("UK2GTFS_NO_AUTO_UPDATE", unset = "")))
     {
       update_data( timeout=10 )
     }
