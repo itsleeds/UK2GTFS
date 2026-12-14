@@ -252,11 +252,26 @@ makeCalendar <- function(schedule, ncores = 1) {
     }
 
 
+    # Drop CIF delete records (Transaction Type == "D") or incomplete rows missing
+    # end_date or Days Run if makeCalendar() is called on unreconciled schedules.
+    incomplete <- is.na(calendar$start_date) | is.na(calendar$end_date) | is.na(calendar$Days)
+    if ("Transaction Type" %in% names(schedule)) {
+      tx <- as.character(schedule$`Transaction Type`)
+      incomplete <- incomplete | (!is.na(tx) & tx == "D")
+    }
+    if (any(incomplete)) {
+      warning(
+        "Dropping ", sum(incomplete),
+        " incomplete/delete CIF schedule record(s) with missing start_date, end_date, or Days."
+      )
+      calendar <- calendar[!incomplete, ]
+    }
+
     okCalendarDates = validateCalendarDates( calendar )
-    if ( !all( okCalendarDates ) )
+    if ( !all( okCalendarDates, na.rm = TRUE ) )
     {
       message(Sys.time(), " Some calendar dates had incorrect start or end dates that did not align with operating day bitmask.\n Services=",
-              paste( unique( calendar$UID[ !okCalendarDates ] ), collapse = "," ) )
+              paste( unique( calendar$UID[ !is.na(okCalendarDates) & !okCalendarDates ] ), collapse = "," ) )
     }
 
     #we're going to be splitting and replicating calendar entries - stash the original UID so we can join back on it later
@@ -275,28 +290,32 @@ makeCalendar <- function(schedule, ncores = 1) {
     set_STOP_PROCESSING_UID( getOption("UK2GTFS_opt_stopProcessingAtUid") )
 
     message(paste0(Sys.time(), " Constructing calendar and calendar_dates"))
-    calendar$`__TEMP__` <- calendar$UID
-    calendar_split <- calendar[, .(list(.SD)), by = `__TEMP__`][,V1]
-
-    if (ncores > 1) {
-      old_plan <- future::plan(future::multisession, workers = ncores)
-      on.exit(future::plan(old_plan), add = TRUE)
-      res <- furrr::future_map(calendar_split, .f = makeCalendarInner, .progress = TRUE)
-
+    if (nrow(calendar) == 0L) {
+      res.calendar <- calendar
     } else {
-      res <- purrr::map(calendar_split, .f = makeCalendarInner, .progress = TRUE)
+      calendar$`__TEMP__` <- calendar$UID
+      calendar_split <- calendar[, .(list(.SD)), by = `__TEMP__`][,V1]
+
+      if (ncores > 1) {
+        old_plan <- future::plan(future::multisession, workers = ncores)
+        on.exit(future::plan(old_plan), add = TRUE)
+        res <- furrr::future_map(calendar_split, .f = makeCalendarInner, .progress = TRUE)
+
+      } else {
+        res <- purrr::map(calendar_split, .f = makeCalendarInner, .progress = TRUE)
+      }
+
+
+      res.calendar <- lapply(res, `[[`, 1)
+      res.calendar <- data.table::rbindlist(res.calendar, use.names=FALSE) #performance, takes 10 minutes to execute bind_rows on full GB daily timetable
+
+      res.cancellation_dates <- lapply(res, `[[`, 2)
+      res.cancellation_dates <- res.cancellation_dates[!is.na(res.cancellation_dates)]
+      res.cancellation_dates <- data.table::rbindlist(res.cancellation_dates, use.names=FALSE)
+      stopifnot( 0==nrow(res.cancellation_dates) )
+      rm(res.cancellation_dates)
+      #since we didn't pass in any cancellations we should no longer get any back
     }
-
-
-    res.calendar <- lapply(res, `[[`, 1)
-    res.calendar <- data.table::rbindlist(res.calendar, use.names=FALSE) #performance, takes 10 minutes to execute bind_rows on full GB daily timetable
-
-    res.cancellation_dates <- lapply(res, `[[`, 2)
-    res.cancellation_dates <- res.cancellation_dates[!is.na(res.cancellation_dates)]
-    res.cancellation_dates <- data.table::rbindlist(res.cancellation_dates, use.names=FALSE)
-    stopifnot( 0==nrow(res.cancellation_dates) )
-    rm(res.cancellation_dates)
-    #since we didn't pass in any cancellations we should no longer get any back
 
     res.calendar = splitAndRebindBitmask( res.calendar )
     cancellations = splitAndRebindBitmask( cancellations )

@@ -293,6 +293,43 @@ processOneTime <- function(dt, working_timetable, targetField, sourceFieldWtt, s
 PUBLIC_TRAIN_STATUS <- c("B", "P", "S", "1", "4", "5")
 
 
+#' Reconcile CIF Basic Schedule Transaction Types (N, R, D)
+#'
+#' Processes CIF Basic Schedule (`BS`) transactions in sequential `rowID` order
+#' keyed by `(Train UID, Date Runs From, STP indicator)`. Revision (`R`) and
+#' re-inserted (`N`) records replace earlier records sharing the same key, while
+#' Delete (`D`) records remove any earlier matching record and are themselves
+#' excluded along with their superseded `stop_times`.
+#'
+#' @param schedule data.frame or data.table of CIF schedules (BS joined with BX)
+#' @param stop_times data.frame or data.table of CIF stop times with `schedule` column
+#' @return named list with reconciled `schedule` and `stop_times`
+#' @noRd
+reconcile_cif_schedules <- function(schedule, stop_times) {
+  if (nrow(schedule) == 0L) {
+    return(list(schedule = schedule, stop_times = stop_times))
+  }
+
+  if (is.unsorted(schedule$rowID)) {
+    schedule <- schedule[order(schedule$rowID), ]
+  }
+
+  tx <- as.character(schedule$`Transaction Type`)
+  keep_last <- !duplicated(
+    schedule,
+    by = c("Train UID", "Date Runs From", "STP indicator"),
+    fromLast = TRUE
+  )
+  keep <- keep_last & (is.na(tx) | tx != "D")
+
+  schedule <- schedule[keep, ]
+  kept_ids <- schedule$rowID
+  stop_times <- stop_times[stop_times$schedule %in% kept_ids, ]
+
+  list(schedule = schedule, stop_times = stop_times)
+}
+
+
 #' Filter CIF schedules and stop_times to public passenger services
 #'
 #' Keeps Basic Schedule (BS) records whose Train Status indicates a public
@@ -323,6 +360,9 @@ filter_public_schedules <- function(schedule, stop_times) {
 
 # Process Activity Codes
 process_activity <- function(dt, public_only) {
+  if (nrow(dt) == 0L) {
+    return(dt)
+  }
 
   #  if ( any( 12 != nchar(dt$Activity) ) )
   #  {

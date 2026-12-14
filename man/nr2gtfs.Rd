@@ -16,7 +16,8 @@ nr2gtfs(
 )
 }
 \arguments{
-\item{path_in}{Character, path to Network Rail ATOC file e.g."C:/input/toc-full.CIF.gz"}
+\item{path_in}{Character, path (or character vector of paths, processed
+sequentially) to Network Rail ATOC file(s) e.g. "C:/input/toc-full.CIF.gz"}
 
 \item{silent}{Logical, should progress messages be suppressed (default TRUE)}
 

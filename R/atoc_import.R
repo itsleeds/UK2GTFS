@@ -306,7 +306,8 @@ strip_whitespace_df <- function(df) {
 #' @details
 #' Imports the .mca file and returns data.frame
 #'
-#' @param file Path to .mca file
+#' @param file Path (or character vector of paths, processed sequentially) to
+#'   .mca / .cif file(s)
 #' @param silent logical, should messages be displayed
 #' @param ncores number of cores to use when parallel processing
 #' @param full_import import all data, default FALSE
@@ -327,10 +328,14 @@ importMCA <- function(file,
   if (!silent) {
     message(paste0(Sys.time(), " reading .mca file"))
   }
-  raw <- readLines(
-    con = file,
-    n = -1
-  )
+  if (length(file) > 1L) {
+    raw <- unlist(lapply(file, readLines, n = -1), use.names = FALSE)
+  } else {
+    raw <- readLines(
+      con = file,
+      n = -1
+    )
+  }
   types <- substr(raw, 1, 2)
   rowIds <- seq(from = 1, to = length(types))
 
@@ -665,23 +670,34 @@ importMCA <- function(file,
 
   stop_times <- stop_times[order(stop_times$rowID), ]
 
-  #the BS record is followed by the LO, LI, LT records relating to it
-  #- so we effectively group by the BS record and apply the BS row ID to the 'schedule' column of the stop times relating to it.
-  stop_times$schedule <- as.integer(as.character(cut(stop_times$rowID,
-    c(BS$rowID, ZZ$rowID[1]),
-    labels = BS$rowID
-  )))
-  stop_times$stop_sequence <- sequence(rle(stop_times$schedule)$lengths)
+  # The BS record is followed by the LO, LI, LT records relating to it.
+  # Use findInterval() rather than cut() with ZZ$rowID[1] so concatenated CIF
+  # files (containing multiple HD/ZZ blocks) and empty inputs map cleanly.
+  if (nrow(stop_times) > 0L && nrow(BS) > 0L) {
+    idx <- findInterval(stop_times$rowID, BS$rowID)
+    stop_times$schedule <- ifelse(idx == 0L, NA_integer_, BS$rowID[pmax(idx, 1L)])
+    stop_times$stop_sequence <- sequence(rle(stop_times$schedule)$lengths)
+  } else {
+    stop_times$schedule <- rep(NA_integer_, nrow(stop_times))
+    stop_times$stop_sequence <- rep(NA_integer_, nrow(stop_times))
+  }
 
 
   # the BX record appears the row after the BS record, so it's rowId is one more than it's corresponding BS record.
   # use this to join the two records together.
-  data.table::set(BX, j = "rowID", value = BX$rowID - 1)
+  data.table::set(BX, j = "rowID", value = BX$rowID - 1L)
   data.table::setnames(BX, "rowID", "rowIDm1")
   schedule <- dplyr::left_join(BS, BX, by = c("rowID" = "rowIDm1"))
 
+  # Apply CIF Transaction Type semantics (N = New, R = Revise, D = Delete) in
+  # sequential order before public_only filtering so deletes/revisions remove
+  # superseded schedules and unmatched Delete records do not enter makeCalendar().
+  reconciled <- reconcile_cif_schedules(schedule, stop_times)
+  schedule <- reconciled$schedule
+  stop_times <- reconciled$stop_times
+
   # Exclude non-passenger schedules (e.g. freight/trip) when public_only is TRUE.
-  # Done after cut() above so dropped BS records do not misassign stop_times.
+  # Done after schedule assignment and transaction reconciliation.
   if (public_only) {
     filtered <- filter_public_schedules(schedule, stop_times)
     schedule <- filtered$schedule
