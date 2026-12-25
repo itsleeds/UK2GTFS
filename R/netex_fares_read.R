@@ -346,12 +346,6 @@ netex_read_failures <- function(netex_list) {
 #' @param ... further arguments passed to `fn`.
 #' @noRd
 netex_map <- function(x, fn, ncores = 1, ...) {
-  if (ncores > 1 && length(x) > 1) {
-    oldplan <- future::plan(future::multisession, workers = ncores)
-    on.exit(future::plan(oldplan), add = TRUE)
-    furrr::future_map(x, fn, ..., .progress = TRUE,
-                      .options = furrr::furrr_options(seed = TRUE))
-  } else {
-    purrr::map(x, fn, ..., .progress = TRUE)
-  }
+  uk2gtfs_map(x, fn, ..., ncores = ncores, .progress = TRUE,
+              .options = furrr::furrr_options(seed = TRUE))
 }

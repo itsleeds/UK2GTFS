@@ -278,14 +278,8 @@ makeCalendar <- function(schedule, ncores = 1) {
     calendar$`__TEMP__` <- calendar$UID
     calendar_split <- calendar[, .(list(.SD)), by = `__TEMP__`][,V1]
 
-    if (ncores > 1) {
-      old_plan <- future::plan(future::multisession, workers = ncores)
-      on.exit(future::plan(old_plan), add = TRUE)
-      res <- furrr::future_map(calendar_split, .f = makeCalendarInner, .progress = TRUE)
-
-    } else {
-      res <- purrr::map(calendar_split, .f = makeCalendarInner, .progress = TRUE)
-    }
+    res <- uk2gtfs_map(calendar_split, makeCalendarInner,
+                       ncores = ncores, .progress = TRUE)
 
 
     res.calendar <- lapply(res, `[[`, 1)
