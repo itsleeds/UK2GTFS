@@ -68,8 +68,13 @@ tfl_fare_settings(hopper_minutes = NULL)
 \seealso{
 Other TfL fares: 
 \code{\link{gtfs_add_tfl_fares}()},
+\code{\link{gtfs_add_tfl_rail_fares}()},
 \code{\link{tfl_bus_routes}},
 \code{\link{tfl_fare_routes}()},
-\code{\link{tfl_operators}()}
+\code{\link{tfl_operators}()},
+\code{\link{tfl_rail_fare_settings}()},
+\code{\link{tfl_station_pairs}},
+\code{\link{tfl_station_zones}},
+\code{\link{tfl_zone_fares}()}
 }
 \concept{TfL fares}

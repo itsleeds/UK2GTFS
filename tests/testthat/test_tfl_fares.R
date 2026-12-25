@@ -141,9 +141,11 @@ test_that("v2 has every rider, both media and a free timed transfer", {
   before <- tfl_validate(tfl_test_gtfs())
   g <- gtfs_add_tfl_fares(tfl_test_gtfs(), fares_version = 2, silent = TRUE)
   expect_null(g$fare_attributes)
-  expect_equal(g$fare_products$amount, c("1.85", "1.85", "0.90", "0.00"))
-  expect_equal(g$fare_products$fare_media_id,
-               c("oyster", "contactless", "oyster", "oyster"))
+  fp <- g$fare_products
+  expect_equal(fp$rider_category_id,
+               c("adult", "tfl_child", "tfl_half_fare", "tfl_free", "adult"))
+  expect_equal(fp$amount, c("1.85", "0.00", "0.90", "0.00", "1.85"))
+  expect_equal(fp$fare_media_id, c(rep("oyster", 4), "contactless"))
   expect_equal(sum(g$rider_categories$is_default_fare_category), 1)
   expect_equal(g$route_networks$route_id, c("1", "2", "3", "4"))
   expect_equal(nrow(g$fare_leg_rules), 1)
@@ -182,7 +184,8 @@ test_that("both versions, and a second call replaces the first", {
                               exclude = "1")
   expect_equal(again$fare_attributes$price, 2)
   expect_equal(again$fare_rules$route_id, c("2", "3", "4"))
-  expect_equal(again$fare_products$amount, c("2.00", "2.00", "0.90", "0.00"))
+  expect_equal(again$fare_products$amount,
+               c("2.00", "0.00", "0.90", "0.00", "2.00"))
   expect_equal(again$route_networks$route_id, c("2", "3", "4"))
   expect_equal(nrow(again$fare_transfer_rules), 1)
   expect_equal(nrow(again$networks), 1)

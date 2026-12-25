@@ -352,9 +352,10 @@ GTFS v1 has no passenger types, so it carries one price, chosen with `rider`.
 
 ### Which routes are priced
 
-Only TfL buses and trams. The Underground, Docklands Light Railway, cable car,
-river buses, coaches and other operators' buses are left without a fare, which
-GTFS defines as unknown, not free. TfL's buses are run by contractors, some of
+Only TfL buses and trams. The Underground and Docklands Light Railway have a
+function of their own, described below. The cable car, river buses, coaches and
+other operators' buses are left without a fare, which GTFS defines as unknown,
+not free. TfL's buses are run by contractors, some of
 which also run their own buses at their own fares, so routes are chosen by
 operator, route number and how much of the route is in Greater London. Check
 the choice, and correct it if needed:
@@ -384,3 +385,70 @@ gtfs_add_tfl_fares(london, include = "123", exclude = c("456", "789"))
 In GTFS v1 the fare belongs to an added "Transport for London" agency, because
 the Hopper fare works across operators. If a journey planner then finds no
 fare, set `fare_agency = NA`.
+
+## London Underground and DLR fares
+
+Tube and Docklands Light Railway fares depend on the zones travelled through,
+whether the journey goes through Zone 1, and the time of touching in. They are
+added separately, so the two functions can be used together or on their own:
+
+```{r tfl-rail}
+london_v2 <- gtfs_add_tfl_fares(london, fares_version = 2)
+london_v2 <- gtfs_add_tfl_rail_fares(london_v2, fares_version = 2)
+
+# GTFS v1 has no time of day, so choose the peak or off-peak fare
+london_v1 <- gtfs_add_tfl_fares(london, fares_version = 1)
+london_v1 <- gtfs_add_tfl_rail_fares(london_v1, fares_version = 1,
+                                     time = "peak")
+```
+
+The London Overground, Elizabeth line and National Rail are not in the TNDS
+London file, so they are not priced. The cable car and river buses have fares of
+their own and are not priced either.
+
+### Changing the presets
+
+The prices are the pay as you go fares from March 2026, with TfL's correction
+of July 2026. Compare them with
+[TfL's fares page](https://tfl.gov.uk/how-to-pay/check-travel-costs/tube-and-rail-fares),
+because the package does not check for later changes.
+
+```{r tfl-rail-settings}
+prices <- tfl_zone_fares()
+prices$adult_peak[prices$inner_zone == 1 & prices$outer_zone == 2] <- 3.80
+
+gtfs_add_tfl_rail_fares(
+  london,
+  fares_version = 2,
+  fares = tfl_rail_fare_settings(zone_fares = prices,
+                                 peak_morning = c("06:30:00", "10:00:00"))
+)
+```
+
+| Setting | Preset | Notes |
+|---|---|---|
+| `zone_fares` | `tfl_zone_fares()` | Adult and child (11-15) prices for each range of zones |
+| `half_fare` | 0.5 | Share of the adult fare paid with a 50% discount photocard |
+| `child`, `free` | `TRUE` | Whether to include these passengers. Fares v2 only |
+| `peak_morning` | 06:30 to 09:30 | Mondays to Fridays, not bank holidays |
+| `peak_evening` | 16:00 to 19:00 | Mondays to Fridays, not bank holidays |
+| `evening_to_zone1_offpeak` | `TRUE` | Evening journeys into Zone 1 are off-peak |
+| `heathrow_always_peak` | `TRUE` | Heathrow journeys through Zone 1 are always peak |
+| `interchange_metres` | 350 | See below. Fares v2 only |
+
+### How the fares are simplified
+
+* **Which zones are charged for is partly calculated.** TfL charges for the
+  route it expects, but does not publish it. `tfl_station_pairs` holds the
+  answer for each pair of stations, calculated from the timetable. In a random
+  sample it agreed with TfL's single fare finder for 97% of pairs outside
+  Zone 1, and those found to be wrong were corrected. To correct others, edit
+  the table and pass it as `pairs`.
+* **Times are timetabled.** Peak or off-peak is decided by when the first train
+  leaves, not when someone touches in a few minutes earlier.
+* **Walking between nearby stations.** TfL treats this as one journey at some
+  places. Its list is not published as data, so any two stations within
+  `interchange_metres` count.
+* **Changing trains needs `fare_leg_join_rules`** in Fares v2. This table is
+  new, and a journey planner that ignores it will charge for every train.
+* **Caps, Travelcards, railcards and paper tickets are not included.**

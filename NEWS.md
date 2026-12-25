@@ -6,9 +6,19 @@
   no fares feed, so the prices, Hopper period and operators are presets that
   can be changed with `tfl_fare_settings()` and `tfl_operators()`.
   `tfl_fare_routes()` reports which routes are priced and why the others are
-  not. The Underground, DLR, cable car, river buses, coaches and other
-  operators' buses are not priced. See the *Adding Fares* vignette for how the
-  Hopper fare is simplified.
+  not. See the *Adding Fares* vignette for how the Hopper fare is simplified.
+* New `gtfs_add_tfl_rail_fares()` does the same for the London Underground and
+  Docklands Light Railway, whose fares depend on zones, on going through Zone 1
+  and on the time of day. The prices (`tfl_zone_fares()`), peak times and other
+  rules (`tfl_rail_fare_settings()`), station zones (`tfl_station_zones`) and
+  the zones charged between each pair of stations (`tfl_station_pairs`) can all
+  be changed. GTFS v1 has no time of day, so it carries either the peak or the
+  off-peak fare. The London Overground, Elizabeth line, cable car and river
+  buses are not priced.
+* `gtfs_validate_internal()` checks `fare_leg_join_rules` and the timeframes in
+  `fare_leg_rules`. `gtfs_clip()` and `gtfs_force_valid()` keep calendar
+  services that only fare timeframes use, and `gtfs_clip()` keeps agencies that
+  only fares use.
 * `gtfs_validate_internal()` accepts `fare_media_type = 3` (contactless bank
   cards), which GTFS Fares v2 allows.
 

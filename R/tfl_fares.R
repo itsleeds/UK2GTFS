@@ -310,10 +310,11 @@ tfl_london_share <- function(gtfs, route_ids) {
 #' @details
 #' **What is priced**
 #'
-#' TfL buses and trams only. The Underground, Docklands Light Railway, cable
-#' car, river buses, coaches and other operators' buses charge different fares
-#' and are left without one, which GTFS defines as an unknown fare, not a free
-#' one. See [tfl_fare_routes()] for how routes are chosen and how to change
+#' TfL buses and trams only. For the Underground and Docklands Light Railway,
+#' use [gtfs_add_tfl_rail_fares()] as well. The cable car, river buses, coaches
+#' and other operators' buses charge different fares and are left without one,
+#' which GTFS defines as an unknown fare, not a free one. See
+#' [tfl_fare_routes()] for how routes are chosen and how to change
 #' the choice.
 #'
 #' **How the Hopper fare is modelled**
@@ -484,18 +485,7 @@ gtfs_add_tfl_fares_v1 <- function(gtfs, ids, fares, rider, fare_agency) {
   gtfs[["fare_rules"]] <- tfl_drop_rows(gtfs$fare_rules, "fare_id", fare_id)
   tfl_check_unpriced(gtfs$fare_rules$route_id, ids)
 
-  if (!is.na(fare_agency) &&
-        !fare_agency %in% as.character(gtfs$agency$agency_id)) {
-    gtfs$agency <- data.table::rbindlist(list(
-      data.table::as.data.table(gtfs$agency),
-      data.table::data.table(
-        agency_id = fare_agency,
-        agency_name = "Transport for London",
-        agency_url = "https://tfl.gov.uk",
-        agency_timezone = "Europe/London",
-        agency_lang = "en")), fill = TRUE)
-  }
-
+  gtfs <- tfl_add_agency(gtfs, fare_agency)
   gtfs$fare_attributes <- rbind_fares(
     gtfs$fare_attributes,
     data.table::data.table(
@@ -526,17 +516,7 @@ gtfs_add_tfl_fares_v2 <- function(gtfs, ids, fares) {
   network <- "tfl_bus_tram"
   product <- "tfl_bus_tram_single"
 
-  # networks/route_networks are forbidden alongside routes.network_id
-  if ("network_id" %in% names(gtfs$routes)) {
-    old <- as.character(gtfs$routes$network_id)
-    if (any(!is.na(old) & old != "")) {
-      stop("routes already has network_id values. GTFS does not allow these ",
-           "together with the networks table; remove the column first.",
-           call. = FALSE)
-    }
-    gtfs$routes <- data.table::as.data.table(gtfs$routes)[
-      , setdiff(names(gtfs$routes), "network_id"), with = FALSE]
-  }
+  gtfs <- tfl_drop_route_network_id(gtfs)
 
   gtfs[["route_networks"]] <- tfl_drop_rows(gtfs$route_networks, "network_id",
                                             network)
@@ -555,44 +535,16 @@ gtfs_add_tfl_fares_v2 <- function(gtfs, ids, fares) {
     gtfs$route_networks,
     data.table::data.table(network_id = network, route_id = ids))
 
-  gtfs$fare_media <- tfl_add_new(gtfs$fare_media, data.table::data.table(
-    fare_media_id = c("oyster", "contactless"),
-    fare_media_name = c("Oyster card", "Contactless card or device"),
-    fare_media_type = c(2L, 3L)), "fare_media_id")
-
-  # Discounted and free travel need a photocard, so neither is available with
-  # a contactless bank card
-  riders <- data.table::data.table(
-    rider_category_id = c("adult", "adult", "tfl_half_fare", "tfl_free"),
-    fare_media_id = c("oyster", "contactless", "oyster", "oyster"),
-    price = c("adult", "adult", "half_fare", "free"),
-    rider_category_name = c(
-      "Adult", "Adult",
-      "TfL 50% discount (e.g. Jobcentre Plus or 18-25 Care Leaver)",
-      "TfL free travel (e.g. 5-10 or 11-15 Zip Oyster photocard)"))
-  riders <- riders[!vapply(fares[riders$price], is.null, NA), ]
-
-  categories <- riders[!duplicated(riders$rider_category_id),
-                       c("rider_category_id", "rider_category_name")]
-  # a feed may only have one default category, so keep any it already has
-  has_default <- any(gtfs$rider_categories$is_default_fare_category %in% 1)
-  categories$is_default_fare_category <- as.integer(
-    categories$rider_category_id == "adult" & !has_default)
-  gtfs[["rider_categories"]] <- tfl_drop_rows(
-    gtfs$rider_categories, "rider_category_id", c("tfl_half_fare", "tfl_free"))
-  gtfs$rider_categories <- tfl_add_new(gtfs$rider_categories, categories,
-                                       "rider_category_id")
-
-  gtfs$fare_products <- rbind_fares(
-    gtfs$fare_products,
-    data.table::data.table(
-      fare_product_id = product,
-      fare_product_name = "TfL bus and tram pay as you go",
-      rider_category_id = riders$rider_category_id,
-      fare_media_id = riders$fare_media_id,
-      # GTFS wants every decimal place of the currency, i.e. 0.90 not 0.9
-      amount = sprintf("%.2f", unlist(fares[riders$price])),
-      currency = "GBP"))
+  # 11-15 year olds are a category of their own because they pay on the Tube
+  prices <- data.table::data.table(
+    rider = c("adult", "child", "half_fare", "free"),
+    price = c("adult", "free", "half_fare", "free"))
+  prices <- prices[!vapply(fares[prices$price], is.null, NA), ]
+  gtfs <- tfl_add_products(gtfs, data.table::data.table(
+    fare_product_id = product,
+    fare_product_name = "TfL bus and tram pay as you go",
+    rider = prices$rider,
+    amount = as.numeric(unlist(fares[prices$price]))))
 
   gtfs$fare_leg_rules <- rbind_fares(
     gtfs$fare_leg_rules,
@@ -636,4 +588,100 @@ tfl_add_new <- function(existing, new, key) {
   new <- new[!new[[key]] %in% as.character(existing[[key]]), ]
   if (nrow(new) == 0) return(existing)
   rbind_fares(existing, new)
+}
+
+
+#' Add Transport for London as an agency, to own GTFS v1 fares
+#' @param gtfs GTFS object
+#' @param fare_agency agency_id or NA
+#' @noRd
+tfl_add_agency <- function(gtfs, fare_agency) {
+  if (is.na(fare_agency) ||
+        fare_agency %in% as.character(gtfs$agency$agency_id)) {
+    return(gtfs)
+  }
+  gtfs$agency <- data.table::rbindlist(list(
+    data.table::as.data.table(gtfs$agency),
+    data.table::data.table(
+      agency_id = fare_agency,
+      agency_name = "Transport for London",
+      agency_url = "https://tfl.gov.uk",
+      agency_timezone = "Europe/London",
+      agency_lang = "en")), fill = TRUE)
+  gtfs
+}
+
+
+#' Remove an empty routes.network_id, which GTFS forbids alongside networks
+#' @param gtfs GTFS object
+#' @noRd
+tfl_drop_route_network_id <- function(gtfs) {
+  if (!"network_id" %in% names(gtfs$routes)) return(gtfs)
+  old <- as.character(gtfs$routes$network_id)
+  if (any(!is.na(old) & old != "")) {
+    stop("routes already has network_id values. GTFS does not allow these ",
+         "together with the networks table; remove the column first.",
+         call. = FALSE)
+  }
+  gtfs$routes <- data.table::as.data.table(gtfs$routes)[
+    , setdiff(names(gtfs$routes), "network_id"), with = FALSE]
+  gtfs
+}
+
+
+#' Add Fares v2 products, with the passenger types and payment methods they use
+#'
+#' Shared by the bus and tram fares and the Tube and DLR fares, so that both
+#' use the same passenger types.
+#' @param gtfs GTFS object
+#' @param prices data.table of fare_product_id, fare_product_name, rider
+#'   (adult, child, half_fare or free) and amount
+#' @noRd
+tfl_add_products <- function(gtfs, prices) {
+  gtfs$fare_media <- tfl_add_new(gtfs$fare_media, data.table::data.table(
+    fare_media_id = c("oyster", "contactless"),
+    fare_media_name = c("Oyster card", "Contactless card or device"),
+    fare_media_type = c(2L, 3L)), "fare_media_id")
+
+  categories <- data.table::data.table(
+    rider = c("adult", "child", "half_fare", "free"),
+    rider_category_id = c("adult", "tfl_child", "tfl_half_fare", "tfl_free"),
+    rider_category_name = c(
+      "Adult",
+      "TfL child (11-15 Zip Oyster photocard)",
+      "TfL 50% discount (e.g. Jobcentre Plus or 18-25 Care Leaver)",
+      "TfL free travel (e.g. 5-10 Zip Oyster photocard)"))
+
+  # Discounted and free travel need a photocard, so only adults can use a
+  # contactless bank card
+  adult <- prices[prices$rider == "adult", ]
+  sold <- data.table::rbindlist(list(
+    data.table::data.table(prices, fare_media_id = "oyster"),
+    data.table::data.table(adult, fare_media_id = "contactless")))
+  gtfs$fare_products <- rbind_fares(
+    gtfs$fare_products,
+    data.table::data.table(
+      fare_product_id = sold$fare_product_id,
+      fare_product_name = sold$fare_product_name,
+      rider_category_id = categories$rider_category_id[
+        match(sold$rider, categories$rider)],
+      fare_media_id = sold$fare_media_id,
+      # GTFS wants every decimal place of the currency, i.e. 0.90 not 0.9
+      amount = sprintf("%.2f", sold$amount),
+      currency = "GBP"))
+
+  # keep the TfL categories that a product still uses, and no others
+  gtfs[["rider_categories"]] <- tfl_drop_rows(
+    gtfs$rider_categories, "rider_category_id",
+    c("tfl_child", "tfl_half_fare", "tfl_free"))
+  categories <- categories[categories$rider_category_id %in%
+                             gtfs$fare_products$rider_category_id,
+                           c("rider_category_id", "rider_category_name")]
+  # a feed may only have one default category, so keep any it already has
+  has_default <- any(gtfs$rider_categories$is_default_fare_category %in% 1)
+  categories$is_default_fare_category <- as.integer(
+    categories$rider_category_id == "adult" & !has_default)
+  gtfs$rider_categories <- tfl_add_new(gtfs$rider_categories, categories,
+                                       "rider_category_id")
+  gtfs
 }
