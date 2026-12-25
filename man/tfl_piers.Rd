@@ -27,6 +27,7 @@ Other TfL fares:
 \code{\link{tfl_fare_routes}()},
 \code{\link{tfl_fare_settings}()},
 \code{\link{tfl_fare_types}()},
+\code{\link{tfl_heathrow_fares}()},
 \code{\link{tfl_operators}()},
 \code{\link{tfl_rail_fare_settings}()},
 \code{\link{tfl_river_fare_settings}()},

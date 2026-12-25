@@ -3,9 +3,9 @@
 \docType{data}
 \name{tfl_station_pairs}
 \alias{tfl_station_pairs}
-\title{Zones charged between each pair of Tube and DLR stations}
+\title{Zones charged between each pair of stations}
 \format{
-A data frame with 50,086 rows and 4 columns:
+A data frame with 103,740 rows and 4 columns:
 \describe{
 \item{station_a,station_b}{codes from \link{tfl_station_zones}. Each pair is
 listed once and applies in both directions.}
@@ -18,26 +18,31 @@ tfl_station_pairs
 }
 \description{
 The lowest and highest fare zone that Transport for London charges for,
-for every pair of London Underground and Docklands Light Railway stations.
-Used by \code{\link[=gtfs_add_tfl_rail_fares]{gtfs_add_tfl_rail_fares()}}. Edit it and pass it as \code{pairs} to
-correct a fare.
+for every pair of London Underground, Docklands Light Railway, London
+Overground and Elizabeth line stations. Used by
+\code{\link[=gtfs_add_tfl_rail_fares]{gtfs_add_tfl_rail_fares()}}. Edit it and pass it as \code{pairs} to correct a
+fare.
 }
 \details{
-TfL does not publish this table. It was calculated on 25 December
-2026 from the October 2026 TNDS timetable. The question it answers is
-mostly whether TfL expects a journey to go through Zone 1, which costs
-more. A journey was taken to avoid the inner zones if that adds no more
-than 5 minutes to the quickest one, allowing 6 minutes for each change.
+TfL does not publish this table. It was worked out on 25 December
+2026 from the October 2026 TNDS timetable and the National Rail timetable.
+The question it answers is mostly whether TfL expects a journey to go
+through Zone 1, which costs more. That is hard to tell where going through
+Zone 1 takes about as long as going round it. So about 2,700 pairs, mostly
+of that kind, were looked up in TfL's single fare finder, and similar
+pairs nearby were given the same answer.
 
-The prices this gives were compared with TfL's single fare finder. For 266
-pairs of stations picked at random, 260 (98\%) agreed. Among the 227 of
-those with neither station in Zone 1, where a mistake is possible, 221
-(97\%) did. The same sample was used to choose the 5 minutes, but any value
-from 0 to 10 does about as well. Every pair found to differ, including 25
-more from a separate check of stations on the London Overground, was
-corrected to TfL's fare. So expect about 3\% of the pairs outside Zone 1 to
-have a fare that is too high or too low. They are mostly journeys TfL
-expects to be made by Overground, or around west London.
+The prices this gives were compared with the fare finder for pairs picked
+at random, before correcting those pairs as well:
+\itemize{
+\item Tube and DLR stations, neither in Zone 1: 142 of 144 agreed (99\%).
+\item Pairs with an Overground or Elizabeth line station, not counting the
+Elizabeth line at Heathrow: 162 of 191 agreed (85\%). The average error,
+counting the right ones as zero, was 21p in the peak. In 11 of the 29
+that were wrong TfL charges its higher National Rail prices, which this
+table cannot hold. That is most common at the stations between Clapham
+High Street and Queens Road Peckham.
+}
 }
 \seealso{
 Other TfL fares: 
@@ -48,6 +53,7 @@ Other TfL fares:
 \code{\link{tfl_fare_routes}()},
 \code{\link{tfl_fare_settings}()},
 \code{\link{tfl_fare_types}()},
+\code{\link{tfl_heathrow_fares}()},
 \code{\link{tfl_operators}()},
 \code{\link{tfl_piers}()},
 \code{\link{tfl_rail_fare_settings}()},

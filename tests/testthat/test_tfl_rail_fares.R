@@ -331,8 +331,132 @@ test_that("routes that are not all Tube or DLR stations are left alone", {
   g <- rail_test_gtfs()
   g$stops$stop_id <- paste0("490", seq_len(12))
   g$stop_times$stop_id <- "4901"
-  expect_warning(out <- add_rail(g), "No Tube or DLR")
+  expect_warning(out <- add_rail(g), "No Tube")
   expect_identical(out, g)
+})
+
+# The Tube feed with National Rail: Overground route 7 (Highbury, Stratford and
+# Watford Junction), Elizabeth line route 8 (Heathrow and Paddington) and
+# route 9, another operator's train from Stratford to Highbury
+add_national_rail <- function(g) {
+  crs <- c("HHY", "SRA", "WFJ", "HXX", "PAD")
+  parent <- paste0("910G", c("HGHI", "STFD", "WATFDJ", "HTRWAPT", "PADTON"))
+  # platforms do not all have the code of their station
+  ids <- paste0("9100", c("HIGHBYE1", "STFD1", "WATFJDC1", "HTRWAPT1",
+                          "PADTLLA"))
+  g$stops$parent_station <- ""
+  g$stops <- rbind(g$stops, data.table::data.table(
+    stop_id = c(ids, parent), stop_name = rep(crs, 2),
+    stop_lat = c(51.546, 51.542, 51.664, 51.471, 51.516),
+    stop_lon = c(-0.104, -0.003, -0.396, -0.455, -0.177),
+    parent_station = c(parent, rep("", 5)), stop_code = c(crs, rep("", 5)),
+    location_type = rep(0:1, each = 5)), fill = TRUE)
+  g$agency <- rbind(g$agency, data.table::data.table(
+    agency_id = c("LO", "XR", "LE"), agency_name = c("d", "e", "f"),
+    agency_url = "https://example.com", agency_timezone = "Europe/London",
+    agency_lang = "en"))
+  g$routes <- rbind(g$routes, data.table::data.table(
+    route_id = c("7", "8", "9"), agency_id = c("LO", "XR", "LE"),
+    route_short_name = "", route_long_name = "", route_type = 2L))
+  g$trips <- rbind(g$trips, data.table::data.table(
+    route_id = c("7", "8", "9"), service_id = 1L, trip_id = c("t7", "t8", "t9")
+  ))
+  g$stop_times <- rbind(g$stop_times, data.table::data.table(
+    trip_id = c("t7", "t7", "t7", "t8", "t8", "t9", "t9"),
+    arrival_time = "08:00:00", departure_time = "08:00:00",
+    stop_id = ids[c(1, 2, 3, 4, 5, 2, 1)],
+    stop_sequence = c(1:3, 1:2, 1:2)))
+  g
+}
+
+test_that("the Overground and Elizabeth line share one fare with the Tube", {
+  g <- add_national_rail(rail_test_gtfs())
+  before <- rail_validate(g)
+  out <- add_rail(g, version = c(1, 2))
+  expect_equal(rail_validate(out), before)
+  # not the other operator's route, and not Watford Junction
+  expect_equal(out$route_networks$route_id, c("1", "2", "3", "4", "6", "7",
+                                              "8"))
+  expect_equal(unique(out$route_networks$network_id), "tfl_rail")
+  expect_false("9100WATFJDC1" %in% out$stop_areas$stop_id)
+
+  charge <- function(...) {
+    as.numeric(rail_fare(out, ..., "2026-12-15", "08:00:00"))
+  }
+  expect_equal(charge("9400ZZLUVIC1", "9100STFD1"), 3.60)
+  expect_equal(charge("9100HIGHBYE1", "9100STFD1"), 2.30)
+  # Heathrow by Elizabeth line or by Tube
+  expect_equal(charge("9100HTRWAPT1", "9100PADTLLA"), 14.60)
+  expect_equal(charge("9400ZZLUVIC1", "9100HTRWAPT1"), 15.50)
+  expect_equal(charge("9400ZZLUHR51", "9100PADTLLA"), 5.90)
+  # v1 has the same prices
+  id <- out$fare_rules$fare_id[out$fare_rules$origin_id == "940GZZLUVIC" &
+                                 out$fare_rules$destination_id ==
+                                 "910GHTRWAPT"]
+  expect_equal(out$fare_attributes$price[out$fare_attributes$fare_id == id],
+               15.5)
+
+  # without them it is as before
+  tube <- add_rail(g, rail_agencies = NULL)
+  expect_equal(tube$fare_leg_rules, add_rail()$fare_leg_rules)
+
+  hf <- tfl_heathrow_fares()
+  hf$adult_peak[1] <- 20
+  out <- add_rail(g, fares = tfl_rail_fare_settings(heathrow_fares = hf))
+  expect_equal(charge("9100HTRWAPT1", "9100PADTLLA"), 20)
+  expect_error(tfl_rail_fare_settings(heathrow_fares = hf[-1, ]))
+})
+
+test_that("National Rail fares outside the zones are kept", {
+  g <- add_national_rail(rail_test_gtfs())
+  crs <- c("HHY", "SRA", "WFJ", "HXX", "PAD")
+  at <- match(crs, g$stops$stop_code)
+  # as gtfs_add_railfares() leaves it
+  g$stops$zone_id <- NA_character_
+  g$stops$zone_id[at] <- crs
+  g$fare_attributes <- data.table::data.table(
+    fare_id = c("HHY_SRA", "HHY_WFJ"), price = c(7, 12), currency_type = "GBP",
+    payment_method = 1L, transfers = NA_integer_)
+  g$fare_rules <- data.table::data.table(
+    fare_id = c("HHY_SRA", "HHY_WFJ"), route_id = NA_character_,
+    origin_id = "HHY", destination_id = c("SRA", "WFJ"))
+  area <- paste0("rail_", crs)
+  g$areas <- data.table::data.table(area_id = area, area_name = crs)
+  g$stop_areas <- data.table::data.table(area_id = area,
+                                         stop_id = g$stops$stop_id[at])
+  g$networks <- data.table::data.table(network_id = "rail",
+                                       network_name = "National Rail")
+  g$route_networks <- data.table::data.table(network_id = "rail",
+                                             route_id = c("7", "8", "9"))
+  g$rider_categories <- data.table::data.table(
+    rider_category_id = "adult", rider_category_name = "Adult",
+    is_default_fare_category = 1L)
+  g$fare_products <- data.table::data.table(
+    fare_product_id = c("sds_700", "sds_1200"), fare_product_name = "Anytime",
+    rider_category_id = "adult", amount = c(7, 12), currency = "GBP")
+  g$fare_leg_rules <- data.table::data.table(
+    leg_group_id = "rail_sds", network_id = "rail", from_area_id = "rail_HHY",
+    to_area_id = c("rail_SRA", "rail_WFJ"),
+    fare_product_id = c("sds_700", "sds_1200"))
+
+  out <- add_rail(g, version = c(1, 2))
+  rn <- out$route_networks
+  expect_equal(rn$route_id[rn$network_id == "rail"], "9")
+  expect_equal(anyDuplicated(rn$route_id), 0)
+  r <- out$fare_leg_rules
+  # the other operator's trains keep both fares, the Overground only Watford's
+  expect_equal(sum(r$network_id == "rail"), 2)
+  kept <- r[r$network_id == "tfl_rail" & startsWith(r$from_area_id, "rail_"), ]
+  expect_equal(kept$to_area_id, "rail_WFJ")
+  # v1 keeps the National Rail zones and links them to the Tube's
+  expect_equal(out$stops$zone_id[at], crs)
+  fr <- out$fare_rules
+  expect_equal(fr$fare_id[fr$origin_id == "940GZZLUVIC" &
+                            fr$destination_id == "SRA"], "tfl_rail_1_2_offpeak")
+  expect_true("HHY_WFJ" %in% fr$fare_id)
+  # and again
+  again <- add_rail(out, version = c(1, 2))
+  expect_equal(vapply(again[names(out)], nrow, 1L), vapply(out, nrow, 1L))
 })
 
 test_that("fares survive writing, reading, cleaning and clipping", {

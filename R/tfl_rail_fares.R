@@ -1,4 +1,4 @@
-# Add London Underground and Docklands Light Railway fares to a GTFS object.
+# Add Tube, DLR, London Overground and Elizabeth line fares to a GTFS object.
 #
 # These fares depend on the zones a journey passes through, on whether it goes
 # through Zone 1, and on the time of touching in. The station pairs are in
@@ -112,6 +112,38 @@ tfl_zone_fares <- function() {
 }
 
 
+#' Elizabeth line fares to and from Heathrow
+#'
+#' These cost more than the Tube from Heathrow and do not follow the usual
+#' zones. The preset prices used by [tfl_rail_fare_settings()].
+#'
+#' @details The pay as you go fares were read from TfL's single fare finder,
+#'   and the ticket prices from the National Rail fares feed, on 25 December
+#'   2026. Child fares are assumed to be half the adult fare, and the ticket
+#'   price for Zone 2 to be the same as for Zone 3. A few journeys cost up to
+#'   GBP 2.90 more than this: those through Zone 1 to stations in Zones 7 to 9
+#'   and to some in south London. Heathrow Express fares are not included.
+#'
+#' @return a data frame with one row for each kind of journey: `journey`, which
+#'   is `"paddington"` (between Heathrow and Paddington) or the lowest zone
+#'   travelled in, from `"zone1"` (any other journey to, from or through Zone 1)
+#'   to `"zone5"`, and the same price columns as [tfl_zone_fares()].
+#' @family TfL fares
+#' @export
+#' @examples
+#' tfl_heathrow_fares()
+#' @md
+tfl_heathrow_fares <- function() {
+  adult <- data.frame(adult_peak = c(14.6, 15.5, 10.3, 9.9, 9.7, 9),
+                      adult_offpeak = c(14.6, 15.5, 9.1, 9, 8.9, 8.8),
+                      adult_ticket = c(14.7, 19.8, 10.4, 10.4, 9.6, 8.8))
+  child <- adult / 2
+  names(child) <- sub("adult", "child", names(child))
+  cbind(data.frame(journey = c("paddington", paste0("zone", 1:5))), adult,
+        child)
+}
+
+
 #' Tube and DLR fare settings
 #'
 #' Preset prices and rules for London Underground and Docklands Light Railway
@@ -121,6 +153,8 @@ tfl_zone_fares <- function() {
 #'   GTFS cannot express them.
 #'
 #' @param zone_fares data frame of prices, see [tfl_zone_fares()].
+#' @param heathrow_fares data frame of Elizabeth line prices to and from
+#'   Heathrow, see [tfl_heathrow_fares()].
 #' @param half_fare numeric, the share of the adult fare paid with a 50%
 #'   discount photocard, such as 16+ Zip Oyster, Jobcentre Plus Travel Discount
 #'   or 18-25 Care Leaver. Default 0.5. `NULL` leaves this category out.
@@ -162,7 +196,8 @@ tfl_rail_fare_settings <- function(
     peak_evening = c("16:00:00", "19:00:00"),
     evening_to_zone1_offpeak = TRUE,
     heathrow_always_peak = TRUE,
-    interchange_metres = 350) {
+    interchange_metres = 350,
+    heathrow_fares = tfl_heathrow_fares()) {
   checkmate::assert_data_frame(zone_fares, min.rows = 1)
   prices <- c("adult_peak", "adult_offpeak", "child_peak", "child_offpeak",
               "adult_ticket", "child_ticket")
@@ -170,6 +205,15 @@ tfl_rail_fare_settings <- function(
     "inner_zone", "outer_zone", prices))
   for (p in prices) {
     checkmate::assert_numeric(zone_fares[[p]], lower = 0, finite = TRUE,
+                              any.missing = FALSE, .var.name = p)
+  }
+  checkmate::assert_data_frame(heathrow_fares)
+  checkmate::assert_names(names(heathrow_fares),
+                          must.include = c("journey", prices))
+  checkmate::assert_set_equal(as.character(heathrow_fares$journey),
+                              tfl_heathrow_fares()$journey)
+  for (p in prices) {
+    checkmate::assert_numeric(heathrow_fares[[p]], lower = 0, finite = TRUE,
                               any.missing = FALSE, .var.name = p)
   }
   if (anyDuplicated(zone_fares[, c("inner_zone", "outer_zone")]) > 0) {
@@ -196,15 +240,17 @@ tfl_rail_fare_settings <- function(
                  peak_evening = peak_evening,
                  evening_to_zone1_offpeak = evening_to_zone1_offpeak,
                  heathrow_always_peak = heathrow_always_peak,
-                 interchange_metres = interchange_metres),
+                 interchange_metres = interchange_metres,
+                 heathrow_fares = as.data.frame(heathrow_fares)),
             class = "tfl_rail_fare_settings")
 }
 
 
-#' Add London Underground and DLR fares to a GTFS object
+#' Add London Underground, DLR, Overground and Elizabeth line fares
 #'
-#' Prices Tube and Docklands Light Railway journeys by zone in a GTFS object,
-#' as original GTFS fares (v1), GTFS Fares v2 or both. Use it on the output of
+#' Prices Tube, Docklands Light Railway, London Overground and Elizabeth line
+#' journeys by zone in a GTFS object, as original GTFS fares (v1), GTFS Fares
+#' v2 or both. Use it on the output of
 #' [transxchange2gtfs()] for the London file (`L.zip`) of the Traveline
 #' National Dataset, and together with [gtfs_add_tfl_fares()] for buses and
 #' trams.
@@ -212,11 +258,31 @@ tfl_rail_fare_settings <- function(
 #' @details
 #' **What is priced**
 #'
-#' Every route whose stops are all Tube or DLR stations in `stations`. The
-#' London Overground, Elizabeth line and National Rail are not in the TNDS
-#' London file. [gtfs_add_railfares()] prices them, pay as you go included, in
-#' a GTFS from [atoc2gtfs()]. The river buses, cable car and Woolwich Ferry
+#' Every route whose stops are all Tube or DLR stations in `stations`, and the
+#' routes run by `rail_agencies`. The river buses, cable car and Woolwich Ferry
 #' have a function of their own, [gtfs_add_tfl_river_fares()].
+#'
+#' **London Overground and Elizabeth line**
+#'
+#' These are not in the TNDS London file, but in the National Rail timetable
+#' converted by [atoc2gtfs()]. Merge the two and then use this function, and a
+#' journey that changes between them has one fare. In order:
+#'
+#' 1. Add National Rail fares to the rail GTFS with [gtfs_add_railfares()], if
+#'    they are wanted. Use the same `payment`, `travel_date` and `travel_time`
+#'    as here.
+#' 2. Merge it with the TNDS one using [gtfs_merge()].
+#' 3. Use this function on the result.
+#'
+#' Only journeys between stations in the London fare zones are priced. Journeys
+#' to places like Reading or Watford Junction keep their National Rail fare,
+#' and changing from the Tube to go there is not joined. Nor is changing to
+#' other National Rail trains, where TfL charges a dearer combined fare. In
+#' Fares v2 these routes move from the National Rail network to TfL's, because
+#' a route can only be in one. GTFS v1 has no way to say which trains a fare
+#' between two stations is for, so there it also applies to other operators'
+#' trains, and a journey planner may find a National Rail fare for the same
+#' journey as well.
 #'
 #' **Choosing a fare type**
 #'
@@ -237,7 +303,8 @@ tfl_rail_fare_settings <- function(
 #' * *One fare for each pair of stations.* TfL charges for the route it expects
 #'   people to take, not the one they took, unless they touch a pink card
 #'   reader on the way. [tfl_station_pairs] holds the zones charged for each
-#'   pair, mostly calculated from the timetable. See its help page for how
+#'   pair, mostly calculated from the timetable. It is less reliable for the
+#'   Overground and Elizabeth line than for the Tube. See its help page for how
 #'   often it agrees with TfL, and edit it to correct a pair.
 #' * *The clock is the timetable.* The fare depends on when someone touches in,
 #'   which is taken to be when their first train leaves. Someone entering at
@@ -249,9 +316,12 @@ tfl_rail_fare_settings <- function(
 #' * *Zone 1 boundary.* Stations in both Zone 1 and Zone 2 count as Zone 1 for
 #'   the rule that evening journeys into Zone 1 are off-peak.
 #' * *Using a bus as well* costs the bus fare in addition, as TfL charges.
-#' * *Going on by National Rail, Overground or Elizabeth line* is one journey
-#'   with one fare to TfL. The two sets of fares are not joined here, so a
-#'   journey planner would add them together and charge too much.
+#' * *Some Overground journeys cost more.* TfL charges its higher National Rail
+#'   prices if it expects part of the journey to be on another operator's
+#'   train. They are priced here as TfL journeys. See [tfl_station_pairs].
+#' * *Elizabeth line to Heathrow* has its own prices, [tfl_heathrow_fares()].
+#'   The Tube station and the Elizabeth line station at the airport therefore
+#'   have different fares, as in reality.
 #' * *Railcards* are assumed to give nothing off the journeys to and from
 #'   Heathrow that cost the peak fare all day.
 #' * *Caps and Travelcards are not modelled.*
@@ -296,6 +366,8 @@ tfl_rail_fare_settings <- function(
 #' @param fare_agency character, the `agency_id` that owns the GTFS v1 fares,
 #'   as in [gtfs_add_tfl_fares()].
 #' @param silent logical, if `FALSE` (default) a message says what was priced.
+#' @param rail_agencies character, the `agency_id` of the London Overground and
+#'   Elizabeth line in the National Rail timetable. `NULL` leaves them out.
 #' @return the GTFS object with fare tables added
 #' @family TfL fares
 #' @export
@@ -311,6 +383,10 @@ tfl_rail_fare_settings <- function(
 #' # the fares at one date and time
 #' gtfs_v1 <- gtfs_add_tfl_rail_fares(gtfs, travel_date = "2026-11-03",
 #'                                    travel_time = "17:30")
+#'
+#' # with the Overground and Elizabeth line, `rail` being from atoc2gtfs()
+#' both <- gtfs_merge(list(rail, transxchange2gtfs("L.zip")))
+#' both <- gtfs_add_tfl_rail_fares(both, fares_version = 2)
 #' }
 #' @md
 gtfs_add_tfl_rail_fares <- function(gtfs,
@@ -326,13 +402,16 @@ gtfs_add_tfl_rail_fares <- function(gtfs,
                                     silent = FALSE,
                                     payment = c("payg", "ticket"),
                                     travel_date = NULL,
-                                    travel_time = NULL) {
+                                    travel_time = NULL,
+                                    rail_agencies = c("LO", "XR")) {
   checkmate::assert_subset(fares_version, c(1, 2), empty.ok = FALSE)
   checkmate::assert_class(fares, "tfl_rail_fare_settings")
   checkmate::assert_string(fare_agency, na.ok = TRUE, min.chars = 1)
   rider <- match.arg(rider)
   time <- match.arg(time)
   payment <- match.arg(payment)
+  checkmate::assert_character(rail_agencies, any.missing = FALSE,
+                              null.ok = TRUE)
   scenario <- tfl_check_scenario(gtfs, travel_date, travel_time)
   if (is.null(stations)) stations <- UK2GTFS::tfl_station_zones
   if (is.null(pairs)) pairs <- UK2GTFS::tfl_station_pairs
@@ -343,9 +422,10 @@ gtfs_add_tfl_rail_fares <- function(gtfs,
   checkmate::assert_names(names(pairs), must.include = c(
     "station_a", "station_b", "inner_zone", "outer_zone"))
 
-  found <- tfl_rail_routes(gtfs, stations)
+  found <- tfl_rail_routes(gtfs, stations, rail_agencies)
   if (length(found$route_id) == 0) {
-    warning("No Tube or DLR routes found; GTFS unchanged.")
+    warning("No Tube, DLR, Overground or Elizabeth line routes found; ",
+            "GTFS unchanged.")
     return(gtfs)
   }
   od <- tfl_rail_od(unique(found$stops$station_id), stations, pairs, fares)
@@ -371,7 +451,7 @@ gtfs_add_tfl_rail_fares <- function(gtfs,
                                        bank_holidays, period)
   }
   if (!silent) {
-    message("Added Tube and DLR fares to ", length(found$route_id),
+    message("Added Tube and rail zone fares to ", length(found$route_id),
             " routes serving ", length(unique(found$stops$station_id)),
             " stations")
   }
@@ -448,14 +528,15 @@ tfl_period_at <- function(scenario, fares, bank_holidays) {
 #' Match stops to Tube and DLR stations
 #'
 #' TNDS gives each platform the station's code with 9400 for 940G and usually
-#' a platform number on the end, e.g. 9400ZZLUKSX1 for 940GZZLUKSX. Heathrow
+#' a platform number on the end, e.g. 9400ZZLUKSX1 for 940GZZLUKSX. The National
+#' Rail timetable does the same with 9100 and 910G. Heathrow
 #' Terminals 4 and 5 have codes ending in a number themselves.
 #' @param stop_id character
 #' @param station_id character, known stations
 #' @return character, NA where there is no match
 #' @noRd
 tfl_match_station <- function(stop_id, station_id) {
-  id <- sub("^9400", "940G", as.character(stop_id))
+  id <- sub("^(9[14]0)0", "\\1G", as.character(stop_id))
   out <- station_id[match(id, station_id)]
   for (i in 1:2) {
     todo <- is.na(out) & grepl("[0-9]$", id)
@@ -466,16 +547,30 @@ tfl_match_station <- function(stop_id, station_id) {
 }
 
 
-#' Find Tube and DLR routes and the stops they use
+#' Find Tube, DLR, Overground and Elizabeth line routes and their stops
 #' @param gtfs GTFS object
 #' @param stations data frame like tfl_station_zones
-#' @return list of route_id and stops (stop_id, station_id)
+#' @param rail_agencies agency_ids of the Overground and Elizabeth line
+#' @return list of route_id, rail_route_id (those of them that are Overground
+#'   or Elizabeth line) and stops (stop_id, station_id)
 #' @noRd
-tfl_rail_routes <- function(gtfs, stations) {
+tfl_rail_routes <- function(gtfs, stations, rail_agencies = NULL) {
   stops <- data.table::data.table(stop_id = as.character(gtfs$stops$stop_id))
   stops$station_id <- tfl_match_station(stops$stop_id,
                                         as.character(stations$station_id))
+  # National Rail platforms do not all have the code of their station
+  parent <- as.character(gtfs$stops[["parent_station"]])
+  if (length(parent) > 0) {
+    use <- startsWith(parent, "910G") & parent %in% stations$station_id
+    stops$station_id[use] <- parent[use]
+  }
   known <- stops[!is.na(stops$station_id), ]
+  # other trains use the same National Rail stations, so those routes are found
+  # by operator. They also go to places outside the zones
+  agency <- sub("^=", "", as.character(gtfs$routes$agency_id))
+  rail <- as.character(gtfs$routes$route_id)[agency %in% rail_agencies]
+  rail_known <- known[startsWith(known$station_id, "910G"), ]
+  known <- known[!startsWith(known$station_id, "910G"), ]
   # stops that look like Tube or DLR ones, to catch stations not in the table
   like <- union(known$stop_id,
                 stops$stop_id[grepl("^940[0G]ZZ(LU|DL)", stops$stop_id)])
@@ -486,6 +581,10 @@ tfl_rail_routes <- function(gtfs, stations) {
   calls <- unique(data.table::data.table(
     route_id = trip_route[sel],
     stop_id = as.character(gtfs$stop_times$stop_id)[sel]))
+  rail_calls <- unique(as.character(gtfs$stop_times$stop_id)[
+    trip_route %in% rail])
+  rail_known <- rail_known[rail_known$stop_id %in% rail_calls, ]
+  if (nrow(rail_known) == 0) rail <- character()
   # a route that also calls elsewhere is not a Tube or DLR route
   mixed <- unique(trip_route[!sel])
   calls <- calls[!calls$route_id %in% mixed, ]
@@ -498,8 +597,10 @@ tfl_rail_routes <- function(gtfs, stations) {
             call. = FALSE)
     calls <- calls[!calls$route_id %in% unknown$route_id, ]
   }
-  list(route_id = unique(calls$route_id),
-       stops = known[known$stop_id %in% calls$stop_id, ])
+  rail <- intersect(trip_route, rail)
+  list(route_id = c(unique(calls$route_id), rail),
+       rail_route_id = rail,
+       stops = rbind(known[known$stop_id %in% calls$stop_id, ], rail_known))
 }
 
 
@@ -534,8 +635,19 @@ tfl_rail_od <- function(ids, stations, pairs, fares) {
                collapse = ", "), call. = FALSE)
   }
 
+  # which row of tfl_rail_prices() applies
+  od$price_id <- paste(od$inner_zone, od$outer_zone, sep = "_")
+  elizabeth <- c("910GHTRWAPT", "910GHTRWTM4", "910GHTRWTM5")
+  paddington <- c("910GPADTON", "910GPADTLL", "940GZZLUPAC", "940GZZLUPAH")
+  airport <- xor(od$from %in% elizabeth, od$to %in% elizabeth) &
+    od$inner_zone > 0
+  od$price_id[airport] <- paste0("heathrow_zone",
+                                 pmin(od$inner_zone[airport], 5))
+  od$price_id[airport & (od$from %in% paddington | od$to %in% paddington)] <-
+    "heathrow_paddington"
+
   zone1 <- as.character(stations$station_id)[stations$zone_min == 1]
-  heathrow <- c("940GZZLUHRC", "940GZZLUHR4", "940GZZLUHR5")
+  heathrow <- c("940GZZLUHRC", "940GZZLUHR4", "940GZZLUHR5", elizabeth)
   od$always_peak <- fares$heathrow_always_peak & od$inner_zone == 1 &
     (od$from %in% heathrow | od$to %in% heathrow)
   od$to_zone1 <- fares$evening_to_zone1_offpeak &
@@ -545,14 +657,35 @@ tfl_rail_od <- function(ids, stations, pairs, fares) {
 }
 
 
-#' Price of each zone range for one passenger type
+#' All prices in one table: the zone fares, and the Elizabeth line to Heathrow
+#' @param fares tfl_rail_fare_settings
+#' @return data frame of price_id, name and the price columns
+#' @noRd
+tfl_rail_prices <- function(fares) {
+  zf <- fares$zone_fares
+  hf <- fares$heathrow_fares
+  columns <- grep("^(adult|child)_", names(tfl_heathrow_fares()), value = TRUE)
+  out <- rbind(zf[, columns], hf[, columns])
+  zones <- ifelse(zf$inner_zone == zf$outer_zone,
+                  paste("Zone", zf$inner_zone),
+                  paste0("Zones ", zf$inner_zone, "-", zf$outer_zone))
+  out$price_id <- c(paste(zf$inner_zone, zf$outer_zone, sep = "_"),
+                    paste0("heathrow_", hf$journey))
+  out$name <- c(ifelse(zf$inner_zone == 0, "Travel within Heathrow",
+                       paste("single,", zones)),
+                paste0("single, Elizabeth line Heathrow (", hf$journey, ")"))
+  out
+}
+
+
+#' Price of each row of tfl_rail_prices() for one passenger type
 #' @param fares tfl_rail_fare_settings
 #' @param rider see tfl_riders()
 #' @param time peak, offpeak or ticket
-#' @return numeric, one per row of zone_fares
+#' @return numeric, one per row
 #' @noRd
 tfl_rail_price <- function(fares, rider, time) {
-  zf <- fares$zone_fares
+  zf <- tfl_rail_prices(fares)
   adult <- zf[[paste0("adult_", time)]]
   switch(rider,
          adult = adult,
@@ -582,29 +715,32 @@ gtfs_add_tfl_rail_fares_v1 <- function(gtfs, found, od, stations, fares, rider,
   }
   tfl_check_unpriced(gtfs$fare_rules$route_id, found$route_id)
 
-  # zone_id can only hold one value, so it cannot be shared with other fares
+  # zone_id can only hold one value. National Rail fares have their own, which
+  # is used as it is; no other can be shared
   gtfs$stops <- data.table::as.data.table(gtfs$stops)
   zone <- as.character(gtfs$stops[["zone_id"]])
   if (length(zone) == 0) zone <- rep(NA_character_, nrow(gtfs$stops))
   at <- match(found$stops$stop_id, as.character(gtfs$stops$stop_id))
-  if (any(!is.na(zone[at]) & zone[at] != "" &
+  has <- !is.na(zone[at]) & zone[at] != ""
+  rail <- startsWith(found$stops$station_id, "910G")
+  # a stop that is a zone of its own has no fares
+  has[!rail & zone[at] == found$stops$stop_id] <- FALSE
+  if (any(has & !rail &
             !zone[at] %in% as.character(stations$station_id))) {
     stop("Tube or DLR stops already have a zone_id from another source",
          call. = FALSE)
   }
-  zone[at] <- found$stops$station_id
+  zone[at] <- ifelse(has, zone[at], found$stops$station_id)
   gtfs$stops$zone_id <- zone
 
   gtfs <- tfl_add_agency(gtfs, fare_agency)
-  zf <- fares$zone_fares
+  ids <- tfl_rail_prices(fares)$price_id
   rules <- data.table::data.table(
-    fare_id = paste("tfl_rail", od$inner_zone, od$outer_zone, period,
-                    sep = "_"),
+    fare_id = paste("tfl_rail", od$price_id, period, sep = "_"),
     origin_id = od$from, destination_id = od$to)
-
   attributes <- data.table::rbindlist(lapply(unique(period), function(p) {
     data.table::data.table(
-      fare_id = paste("tfl_rail", zf$inner_zone, zf$outer_zone, p, sep = "_"),
+      fare_id = paste("tfl_rail", ids, p, sep = "_"),
       # to the penny, for discounts
       price = round(tfl_rail_price(fares, rider, p), 2),
       currency_type = "GBP",
@@ -612,10 +748,40 @@ gtfs_add_tfl_rail_fares_v1 <- function(gtfs, found, od, stations, fares, rider,
       transfers = NA_integer_,  # unlimited
       agency_id = fare_agency)
   }))
+  rules <- tfl_rules_by_zone(rules, unique(data.table::data.table(
+    station_id = found$stops$station_id, zone_id = zone[at])),
+    attributes)
   attributes <- attributes[attributes$fare_id %in% rules$fare_id, ]
   gtfs$fare_attributes <- rbind_fares(gtfs$fare_attributes, attributes)
   gtfs$fare_rules <- rbind_fares(gtfs$fare_rules, rules)
   gtfs
+}
+
+
+#' Change fare rules from stations to the zone_ids of their stops
+#'
+#' Two stations can have one zone_id in the National Rail data, such as the two
+#' at Liverpool Street. The cheapest fare is kept for each pair of zones, as a
+#' journey planner would.
+#' @param rules data.table of fare_id, origin_id and destination_id
+#' @param zones data.table of station_id and zone_id
+#' @param attributes data.table of fare_id and price
+#' @noRd
+tfl_rules_by_zone <- function(rules, zones, attributes) {
+  if (all(zones$station_id == zones$zone_id)) return(rules)
+  for (col in c("origin_id", "destination_id")) {
+    names(zones) <- c(col, "zone")
+    rules <- merge(rules, zones, by = col, allow.cartesian = TRUE)
+    rules[[col]] <- rules$zone
+    rules$zone <- NULL
+  }
+  price <- attributes$price[match(rules$fare_id, attributes$fare_id)]
+  rules <- rules[order(price), ]
+  rules <- rules[rules$origin_id != rules$destination_id, ]
+  rules <- rules[!duplicated(rules, by = c("origin_id", "destination_id")), ]
+  data.table::setcolorder(rules, c("fare_id", "origin_id", "destination_id"))
+  data.table::setorderv(rules, c("origin_id", "destination_id"))
+  rules[]
 }
 
 
@@ -640,10 +806,11 @@ gtfs_add_tfl_rail_fares_v2 <- function(gtfs, found, od, stations, fares,
               "tfl_offpeak_morning")
   gtfs[["timeframes"]] <- tfl_drop_rows(gtfs$timeframes, "timeframe_group_id",
                                         groups)
+  gtfs <- tfl_take_rail_routes(gtfs, found, network)
   tfl_check_unpriced(gtfs$route_networks$route_id, found$route_id)
 
   gtfs$networks <- tfl_add_new(gtfs$networks, data.table::data.table(
-    network_id = network, network_name = "London Underground and DLR"),
+    network_id = network, network_name = "Transport for London rail"),
     "network_id")
   gtfs$route_networks <- rbind_fares(
     gtfs$route_networks,
@@ -667,8 +834,7 @@ gtfs_add_tfl_rail_fares_v2 <- function(gtfs, found, od, stations, fares,
     network_id = network,
     from_area_id = od$from,
     to_area_id = od$to,
-    fare_product_id = paste("tfl_rail", od$inner_zone, od$outer_zone, period,
-                            sep = "_"))
+    fare_product_id = paste("tfl_rail", od$price_id, period, sep = "_"))
   if (is.null(period)) {
     gtfs <- tfl_add_rail_timeframes(gtfs, fares, bank_holidays)
     # Peak and off-peak rows for every pair. A pair with one price all day gets
@@ -694,19 +860,15 @@ gtfs_add_tfl_rail_fares_v2 <- function(gtfs, found, od, stations, fares,
               if (!is.null(fares$railcard) && !ticket) {
                 c("railcard", "disabled_railcard")
               })
-  zf <- fares$zone_fares
+  all <- tfl_rail_prices(fares)
   prices <- data.table::rbindlist(lapply(riders, function(r) {
     data.table::rbindlist(lapply(periods, function(p) {
       data.table::data.table(
-        fare_product_id = paste("tfl_rail", zf$inner_zone, zf$outer_zone, p,
-                                sep = "_"),
+        fare_product_id = paste("tfl_rail", all$price_id, p, sep = "_"),
         fare_product_name = ifelse(
-          zf$inner_zone == 0, "Travel within Heathrow",
-          paste0(switch(p, peak = "Peak", offpeak = "Off-peak", "Ticket,"),
-                 ifelse(zf$inner_zone == zf$outer_zone,
-                        paste(" single, Zone", zf$inner_zone),
-                        paste0(" single, Zones ", zf$inner_zone, "-",
-                               zf$outer_zone)))),
+          all$price_id == "0_0", all$name,
+          paste(switch(p, peak = "Peak", offpeak = "Off-peak", "Ticket,"),
+                all$name)),
         rider = r,
         amount = tfl_rail_price(fares, r, p))
     }))
@@ -714,6 +876,42 @@ gtfs_add_tfl_rail_fares_v2 <- function(gtfs, found, od, stations, fares,
   prices <- prices[prices$fare_product_id %in% rules$fare_product_id, ]
   gtfs <- tfl_add_products(gtfs, prices, if (ticket) "ticket" else "payg")
   tfl_add_join_rules(gtfs, found, fares$interchange_metres, network)
+}
+
+
+#' Move Overground and Elizabeth line routes from National Rail to TfL fares
+#'
+#' A route can only be in one network. National Rail fares are kept for
+#' journeys on these routes that TfL's zones do not cover, such as to Reading.
+#' @param gtfs GTFS object
+#' @param found from tfl_rail_routes()
+#' @param network the network_id to move them to
+#' @noRd
+tfl_take_rail_routes <- function(gtfs, found, network) {
+  rn <- gtfs$route_networks
+  if (is.null(rn) || length(found$rail_route_id) == 0) return(gtfs)
+  moved <- rn$network_id == "rail" & rn$route_id %in% found$rail_route_id
+  gtfs$route_networks <- rn[!moved, ]
+  rules <- gtfs$fare_leg_rules
+  rules <- rules[rules$network_id %in% "rail", ]
+  if (nrow(rules) == 0) return(gtfs)
+
+  # areas the routes call at, and those of them that are wholly TfL's
+  trips <- gtfs$trips$trip_id[gtfs$trips$route_id %in% found$rail_route_id]
+  calls <- unique(as.character(gtfs$stop_times$stop_id)[
+    gtfs$stop_times$trip_id %in% trips])
+  sa <- gtfs$stop_areas
+  sa <- sa[sa$stop_id %in% calls, ]
+  outside <- unique(sa$area_id[!sa$stop_id %in% found$stops$stop_id])
+  rules <- rules[rules$from_area_id %in% sa$area_id &
+                   rules$to_area_id %in% sa$area_id &
+                   (rules$from_area_id %in% outside |
+                      rules$to_area_id %in% outside), ]
+  if (nrow(rules) > 0) {
+    rules$network_id <- network
+    gtfs$fare_leg_rules <- rbind_fares(gtfs$fare_leg_rules, rules)
+  }
+  gtfs
 }
 
 

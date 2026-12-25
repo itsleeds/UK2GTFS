@@ -15,6 +15,10 @@
   be changed. GTFS v1 has no time of day, so it carries either the peak or the
   off-peak fare. `payment` chooses pay as you go or paper tickets, and
   `travel_date` with `travel_time` gives only the fares at that moment.
+  In a GTFS merged from the TNDS London file and the National Rail timetable it
+  also prices the London Overground and Elizabeth line, so that a journey mixing
+  them with the Tube has one fare, with the Elizabeth line's own prices to
+  Heathrow (`tfl_heathrow_fares()`).
 * New `gtfs_add_tfl_river_fares()` prices London's river buses, cable car and
   Woolwich Ferry, with presets in `tfl_river_fare_settings()`,
   `tfl_river_zone_fares()` and `tfl_piers()`. `tfl_fare_types()` lists the kinds
@@ -22,8 +26,8 @@
 * `gtfs_add_railfares()` converts the Oyster and contactless prices in the
   National Rail fares feed. Before, only the off-peak ones were, so London
   Overground and Elizabeth line journeys in the peak had the price of a paper
-  ticket: GBP 7.00, not GBP 2.30, from Highbury & Islington to Stratford. The new `payment` argument
-  (`fares_payment` in `atoc2gtfs()`) chooses tickets, pay as you go or both, and
+  ticket: GBP 7.00, not GBP 2.30, from Highbury & Islington to Stratford. The new
+  `payment` argument (`fares_payment` in `atoc2gtfs()`) chooses tickets, pay as you go or both, and
   in Fares v2 pay as you go fares have Oyster and contactless as their
   `fare_media`. Results change for London and other pay as you go areas; use
   `payment = "ticket"` for tickets alone.

@@ -402,9 +402,30 @@ london_v1 <- gtfs_add_tfl_rail_fares(london_v1, fares_version = 1,
                                      time = "peak")
 ```
 
-The London Overground, Elizabeth line and National Rail are not in the TNDS
-London file. Their pay as you go fares are in the National Rail fares feed, see
-the *Heavy Rail CIF to GTFS* vignette.
+### London Overground and Elizabeth line
+
+These are in the National Rail timetable, not the TNDS London file. To give a
+journey that changes between them and the Tube one fare, as TfL does, merge the
+two first:
+
+```{r tfl-overground}
+# National Rail fares, for the journeys TfL's zones do not cover
+rail <- atoc2gtfs("ttis123.zip", fares = "RJFAF123.ZIP", fares_version = 2,
+                  fares_payment = "payg", fares_travel_date = "2026-11-03",
+                  fares_travel_time = "08:00")
+both <- gtfs_merge(list(rail, london))
+both <- gtfs_add_tfl_rail_fares(both, fares_version = 2,
+                                travel_date = "2026-11-03",
+                                travel_time = "08:00")
+```
+
+* Journeys between stations in the London fare zones get TfL's fare. Others,
+  such as to Reading, keep the National Rail one.
+* The Elizabeth line has its own prices to Heathrow, which can be changed with
+  `tfl_heathrow_fares()`. The Tube from Heathrow is cheaper.
+* Changing between the Tube and other National Rail trains is not joined. TfL
+  charges a combined fare, and a journey planner adds the two up.
+* `rail_agencies = NULL` leaves the Overground and Elizabeth line as they are.
 
 ### Choosing a fare type
 
@@ -454,16 +475,18 @@ gtfs_add_tfl_rail_fares(
 | `peak_evening` | 16:00 to 19:00 | Mondays to Fridays, not bank holidays |
 | `evening_to_zone1_offpeak` | `TRUE` | Evening journeys into Zone 1 are off-peak |
 | `heathrow_always_peak` | `TRUE` | Heathrow journeys through Zone 1 are always peak |
+| `heathrow_fares` | `tfl_heathrow_fares()` | Elizabeth line prices to and from Heathrow |
 | `interchange_metres` | 350 | See below. Fares v2 only |
 
 ### How the fares are simplified
 
 * **Which zones are charged for is partly calculated.** TfL charges for the
   route it expects, but does not publish it. `tfl_station_pairs` holds the
-  answer for each pair of stations, calculated from the timetable. In a random
-  sample it agreed with TfL's single fare finder for 97% of pairs outside
-  Zone 1, and those found to be wrong were corrected. To correct others, edit
-  the table and pass it as `pairs`.
+  answer for each pair of stations, from the timetable and from looking up the
+  uncertain pairs in TfL's single fare finder. In random samples it gave TfL's
+  price for 99% of Tube and DLR pairs outside Zone 1, and for 85% of pairs with
+  an Overground or Elizabeth line station. To correct others, edit the table
+  and pass it as `pairs`.
 * **Times are timetabled.** Peak or off-peak is decided by when the first train
   leaves, not when someone touches in a few minutes earlier.
 * **Walking between nearby stations.** TfL treats this as one journey at some
@@ -471,9 +494,9 @@ gtfs_add_tfl_rail_fares(
   `interchange_metres` count.
 * **Changing trains needs `fare_leg_join_rules`** in Fares v2. This table is
   new, and a journey planner that ignores it will charge for every train.
-* **Changing to the Overground, Elizabeth line or National Rail** is one
-  journey with one fare to TfL. These functions price each part separately, so
-  the total is too high.
+* **Some Overground journeys cost more than shown**, because TfL charges its
+  higher National Rail prices if it expects another operator's train to be used
+  for part of the way.
 * **Caps and Travelcards are not included.** GTFS cannot express them. A cap
   limits what a day's journeys cost in total, so a single journey is normally
   charged in full.

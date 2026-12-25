@@ -254,10 +254,14 @@ price. Three things to know about these prices:
 * **There are gaps.** The central Elizabeth line stations, such as Tottenham
   Court Road and Canary Wharf, have hardly any prices, because the feed sells
   them as Underground zones.
-* **Combined Tube and train journeys are not covered.** TfL charges them as one
-  journey, but a journey planner adds this feed's fare to the Tube fare. The
-  daily cap, which GTFS cannot express, limits a day's total and not the price
-  of one journey.
+* **Tube journeys need another function.** `gtfs_add_tfl_rail_fares()` fills
+  the gaps above, and gives a journey that mixes the Tube with the Overground
+  or Elizabeth line one fare. See *London Overground and Elizabeth line* in the
+  *Adding Fares* vignette. Changing between the Tube and other National Rail
+  trains is not covered, so a journey planner adds the two fares together.
+
+The daily cap, which GTFS cannot express, limits a day's total and not the price
+of one journey.
 
 ### Scenario conversion: a specific travel date, time and booking date
 

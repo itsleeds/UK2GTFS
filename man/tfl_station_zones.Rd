@@ -3,13 +3,14 @@
 \docType{data}
 \name{tfl_station_zones}
 \alias{tfl_station_zones}
-\title{Fare zones of Tube and DLR stations}
+\title{Fare zones of Tube, DLR, Overground and Elizabeth line stations}
 \format{
-A data frame with 317 rows and 5 columns:
+A data frame with 456 rows and 5 columns:
 \describe{
 \item{station_id}{NaPTAN code of the station, e.g. \verb{940GZZLUKSX}. The
-Tube and DLR parts of a station have separate codes.}
-\item{station_name}{name in the TNDS timetable}
+Tube, DLR and National Rail parts of a station have separate codes, and
+the National Rail ones start with \verb{910G}.}
+\item{station_name}{name in the TNDS or National Rail timetable}
 \item{zone}{fare zone, e.g. \code{2}, or \code{2/3} for a station on the boundary,
 which counts as whichever zone makes the journey cheaper}
 \item{zone_min,zone_max}{the lowest and highest zone the station is in}
@@ -21,8 +22,9 @@ tfl_station_zones
 \description{
 The Transport for London fare zones of every London Underground and
 Docklands Light Railway station, taken from the TfL Unified API
-(\url{https://api.tfl.gov.uk/StopPoint/Mode/tube,dlr}) on 25 December 2026. Used
-by \code{\link[=gtfs_add_tfl_rail_fares]{gtfs_add_tfl_rail_fares()}}. Powered by TfL Open Data.
+(\url{https://api.tfl.gov.uk/StopPoint/Mode/tube,dlr}) on 25 December 2026, and
+the same for the London Overground and Elizabeth line stations that are in a
+numbered zone. Used by \code{\link[=gtfs_add_tfl_rail_fares]{gtfs_add_tfl_rail_fares()}}. Powered by TfL Open Data.
 }
 \seealso{
 Other TfL fares: 
@@ -33,6 +35,7 @@ Other TfL fares:
 \code{\link{tfl_fare_routes}()},
 \code{\link{tfl_fare_settings}()},
 \code{\link{tfl_fare_types}()},
+\code{\link{tfl_heathrow_fares}()},
 \code{\link{tfl_operators}()},
 \code{\link{tfl_piers}()},
 \code{\link{tfl_rail_fare_settings}()},

@@ -14,7 +14,8 @@ tfl_rail_fare_settings(
   peak_evening = c("16:00:00", "19:00:00"),
   evening_to_zone1_offpeak = TRUE,
   heathrow_always_peak = TRUE,
-  interchange_metres = 350
+  interchange_metres = 350,
+  heathrow_fares = tfl_heathrow_fares()
 )
 }
 \arguments{
@@ -49,6 +50,9 @@ Default \code{TRUE}, TfL's rule.}
 \item{interchange_metres}{numeric, how far apart two stations can be for
 walking between them to count as changing trains, not as a new journey.
 Default 350. Fares v2 only. See \code{\link[=gtfs_add_tfl_rail_fares]{gtfs_add_tfl_rail_fares()}}.}
+
+\item{heathrow_fares}{data frame of Elizabeth line prices to and from
+Heathrow, see \code{\link[=tfl_heathrow_fares]{tfl_heathrow_fares()}}.}
 }
 \value{
 a list of class \code{tfl_rail_fare_settings}
@@ -75,6 +79,7 @@ Other TfL fares:
 \code{\link{tfl_fare_routes}()},
 \code{\link{tfl_fare_settings}()},
 \code{\link{tfl_fare_types}()},
+\code{\link{tfl_heathrow_fares}()},
 \code{\link{tfl_operators}()},
 \code{\link{tfl_piers}()},
 \code{\link{tfl_river_fare_settings}()},

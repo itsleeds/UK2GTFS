@@ -45,18 +45,20 @@
 #' @md
 "tfl_bus_routes"
 
-#' Fare zones of Tube and DLR stations
+#' Fare zones of Tube, DLR, Overground and Elizabeth line stations
 #'
 #' The Transport for London fare zones of every London Underground and
 #' Docklands Light Railway station, taken from the TfL Unified API
-#' (<https://api.tfl.gov.uk/StopPoint/Mode/tube,dlr>) on 25 December 2026. Used
-#' by [gtfs_add_tfl_rail_fares()]. Powered by TfL Open Data.
+#' (<https://api.tfl.gov.uk/StopPoint/Mode/tube,dlr>) on 25 December 2026, and
+#' the same for the London Overground and Elizabeth line stations that are in a
+#' numbered zone. Used by [gtfs_add_tfl_rail_fares()]. Powered by TfL Open Data.
 #'
-#' @format A data frame with 317 rows and 5 columns:
+#' @format A data frame with 456 rows and 5 columns:
 #' \describe{
 #'   \item{station_id}{NaPTAN code of the station, e.g. `940GZZLUKSX`. The
-#'     Tube and DLR parts of a station have separate codes.}
-#'   \item{station_name}{name in the TNDS timetable}
+#'     Tube, DLR and National Rail parts of a station have separate codes, and
+#'     the National Rail ones start with `910G`.}
+#'   \item{station_name}{name in the TNDS or National Rail timetable}
 #'   \item{zone}{fare zone, e.g. `2`, or `2/3` for a station on the boundary,
 #'     which counts as whichever zone makes the journey cheaper}
 #'   \item{zone_min,zone_max}{the lowest and highest zone the station is in}
@@ -65,30 +67,34 @@
 #' @md
 "tfl_station_zones"
 
-#' Zones charged between each pair of Tube and DLR stations
+#' Zones charged between each pair of stations
 #'
 #' The lowest and highest fare zone that Transport for London charges for,
-#' for every pair of London Underground and Docklands Light Railway stations.
-#' Used by [gtfs_add_tfl_rail_fares()]. Edit it and pass it as `pairs` to
-#' correct a fare.
+#' for every pair of London Underground, Docklands Light Railway, London
+#' Overground and Elizabeth line stations. Used by
+#' [gtfs_add_tfl_rail_fares()]. Edit it and pass it as `pairs` to correct a
+#' fare.
 #'
-#' @details TfL does not publish this table. It was calculated on 25 December
-#'   2026 from the October 2026 TNDS timetable. The question it answers is
-#'   mostly whether TfL expects a journey to go through Zone 1, which costs
-#'   more. A journey was taken to avoid the inner zones if that adds no more
-#'   than 5 minutes to the quickest one, allowing 6 minutes for each change.
+#' @details TfL does not publish this table. It was worked out on 25 December
+#'   2026 from the October 2026 TNDS timetable and the National Rail timetable.
+#'   The question it answers is mostly whether TfL expects a journey to go
+#'   through Zone 1, which costs more. That is hard to tell where going through
+#'   Zone 1 takes about as long as going round it. So about 2,700 pairs, mostly
+#'   of that kind, were looked up in TfL's single fare finder, and similar
+#'   pairs nearby were given the same answer.
 #'
-#'   The prices this gives were compared with TfL's single fare finder. For 266
-#'   pairs of stations picked at random, 260 (98%) agreed. Among the 227 of
-#'   those with neither station in Zone 1, where a mistake is possible, 221
-#'   (97%) did. The same sample was used to choose the 5 minutes, but any value
-#'   from 0 to 10 does about as well. Every pair found to differ, including 25
-#'   more from a separate check of stations on the London Overground, was
-#'   corrected to TfL's fare. So expect about 3% of the pairs outside Zone 1 to
-#'   have a fare that is too high or too low. They are mostly journeys TfL
-#'   expects to be made by Overground, or around west London.
+#'   The prices this gives were compared with the fare finder for pairs picked
+#'   at random, before correcting those pairs as well:
 #'
-#' @format A data frame with 50,086 rows and 4 columns:
+#'   * Tube and DLR stations, neither in Zone 1: 142 of 144 agreed (99%).
+#'   * Pairs with an Overground or Elizabeth line station, not counting the
+#'     Elizabeth line at Heathrow: 162 of 191 agreed (85%). The average error,
+#'     counting the right ones as zero, was 21p in the peak. In 11 of the 29
+#'     that were wrong TfL charges its higher National Rail prices, which this
+#'     table cannot hold. That is most common at the stations between Clapham
+#'     High Street and Queens Road Peckham.
+#'
+#' @format A data frame with 103,740 rows and 4 columns:
 #' \describe{
 #'   \item{station_a,station_b}{codes from [tfl_station_zones]. Each pair is
 #'     listed once and applies in both directions.}

@@ -2,7 +2,7 @@
 % Please edit documentation in R/tfl_rail_fares.R
 \name{gtfs_add_tfl_rail_fares}
 \alias{gtfs_add_tfl_rail_fares}
-\title{Add London Underground and DLR fares to a GTFS object}
+\title{Add London Underground, DLR, Overground and Elizabeth line fares}
 \usage{
 gtfs_add_tfl_rail_fares(
   gtfs,
@@ -17,7 +17,8 @@ gtfs_add_tfl_rail_fares(
   silent = FALSE,
   payment = c("payg", "ticket"),
   travel_date = NULL,
-  travel_time = NULL
+  travel_time = NULL,
+  rail_agencies = c("LO", "XR")
 )
 }
 \arguments{
@@ -53,13 +54,17 @@ as you go, or \code{"ticket"} for a paper single ticket.}
 
 \item{travel_date, travel_time}{optional date, and time as \code{"HH:MM"}, to give
 only the fares that apply then. Use both or neither.}
+
+\item{rail_agencies}{character, the \code{agency_id} of the London Overground and
+Elizabeth line in the National Rail timetable. \code{NULL} leaves them out.}
 }
 \value{
 the GTFS object with fare tables added
 }
 \description{
-Prices Tube and Docklands Light Railway journeys by zone in a GTFS object,
-as original GTFS fares (v1), GTFS Fares v2 or both. Use it on the output of
+Prices Tube, Docklands Light Railway, London Overground and Elizabeth line
+journeys by zone in a GTFS object, as original GTFS fares (v1), GTFS Fares
+v2 or both. Use it on the output of
 \code{\link[=transxchange2gtfs]{transxchange2gtfs()}} for the London file (\code{L.zip}) of the Traveline
 National Dataset, and together with \code{\link[=gtfs_add_tfl_fares]{gtfs_add_tfl_fares()}} for buses and
 trams.
@@ -67,11 +72,32 @@ trams.
 \details{
 \strong{What is priced}
 
-Every route whose stops are all Tube or DLR stations in \code{stations}. The
-London Overground, Elizabeth line and National Rail are not in the TNDS
-London file. \code{\link[=gtfs_add_railfares]{gtfs_add_railfares()}} prices them, pay as you go included, in
-a GTFS from \code{\link[=atoc2gtfs]{atoc2gtfs()}}. The river buses, cable car and Woolwich Ferry
+Every route whose stops are all Tube or DLR stations in \code{stations}, and the
+routes run by \code{rail_agencies}. The river buses, cable car and Woolwich Ferry
 have a function of their own, \code{\link[=gtfs_add_tfl_river_fares]{gtfs_add_tfl_river_fares()}}.
+
+\strong{London Overground and Elizabeth line}
+
+These are not in the TNDS London file, but in the National Rail timetable
+converted by \code{\link[=atoc2gtfs]{atoc2gtfs()}}. Merge the two and then use this function, and a
+journey that changes between them has one fare. In order:
+\enumerate{
+\item Add National Rail fares to the rail GTFS with \code{\link[=gtfs_add_railfares]{gtfs_add_railfares()}}, if
+they are wanted. Use the same \code{payment}, \code{travel_date} and \code{travel_time}
+as here.
+\item Merge it with the TNDS one using \code{\link[=gtfs_merge]{gtfs_merge()}}.
+\item Use this function on the result.
+}
+
+Only journeys between stations in the London fare zones are priced. Journeys
+to places like Reading or Watford Junction keep their National Rail fare,
+and changing from the Tube to go there is not joined. Nor is changing to
+other National Rail trains, where TfL charges a dearer combined fare. In
+Fares v2 these routes move from the National Rail network to TfL's, because
+a route can only be in one. GTFS v1 has no way to say which trains a fare
+between two stations is for, so there it also applies to other operators'
+trains, and a journey planner may find a National Rail fare for the same
+journey as well.
 
 \strong{Choosing a fare type}
 
@@ -93,7 +119,8 @@ the timeframes, for journey planners that do not support them.
 \item \emph{One fare for each pair of stations.} TfL charges for the route it expects
 people to take, not the one they took, unless they touch a pink card
 reader on the way. \link{tfl_station_pairs} holds the zones charged for each
-pair, mostly calculated from the timetable. See its help page for how
+pair, mostly calculated from the timetable. It is less reliable for the
+Overground and Elizabeth line than for the Tube. See its help page for how
 often it agrees with TfL, and edit it to correct a pair.
 \item \emph{The clock is the timetable.} The fare depends on when someone touches in,
 which is taken to be when their first train leaves. Someone entering at
@@ -105,9 +132,12 @@ other are assumed to be on it.
 \item \emph{Zone 1 boundary.} Stations in both Zone 1 and Zone 2 count as Zone 1 for
 the rule that evening journeys into Zone 1 are off-peak.
 \item \emph{Using a bus as well} costs the bus fare in addition, as TfL charges.
-\item \emph{Going on by National Rail, Overground or Elizabeth line} is one journey
-with one fare to TfL. The two sets of fares are not joined here, so a
-journey planner would add them together and charge too much.
+\item \emph{Some Overground journeys cost more.} TfL charges its higher National Rail
+prices if it expects part of the journey to be on another operator's
+train. They are priced here as TfL journeys. See \link{tfl_station_pairs}.
+\item \emph{Elizabeth line to Heathrow} has its own prices, \code{\link[=tfl_heathrow_fares]{tfl_heathrow_fares()}}.
+The Tube station and the Elizabeth line station at the airport therefore
+have different fares, as in reality.
 \item \emph{Railcards} are assumed to give nothing off the journeys to and from
 Heathrow that cost the peak fare all day.
 \item \emph{Caps and Travelcards are not modelled.}
@@ -143,6 +173,10 @@ gtfs_v1 <- gtfs_add_tfl_rail_fares(gtfs, fares_version = 1, time = "peak")
 # the fares at one date and time
 gtfs_v1 <- gtfs_add_tfl_rail_fares(gtfs, travel_date = "2026-11-03",
                                    travel_time = "17:30")
+
+# with the Overground and Elizabeth line, `rail` being from atoc2gtfs()
+both <- gtfs_merge(list(rail, transxchange2gtfs("L.zip")))
+both <- gtfs_add_tfl_rail_fares(both, fares_version = 2)
 }
 }
 \seealso{
@@ -153,6 +187,7 @@ Other TfL fares:
 \code{\link{tfl_fare_routes}()},
 \code{\link{tfl_fare_settings}()},
 \code{\link{tfl_fare_types}()},
+\code{\link{tfl_heathrow_fares}()},
 \code{\link{tfl_operators}()},
 \code{\link{tfl_piers}()},
 \code{\link{tfl_rail_fare_settings}()},
