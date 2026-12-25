@@ -14,7 +14,7 @@ importMCA(
 )
 }
 \arguments{
-\item{file}{Path to .mca file}
+\item{file}{Path to .mca (CIF or Network Rail JSON, plain or .gz) file}
 
 \item{silent}{logical, should messages be displayed}
 
@@ -34,5 +34,6 @@ named list of data tables: stop_times and schedule, plus (when
 Import the .mca file
 }
 \details{
-Imports the .mca file and returns data.frame
+Imports the .mca file (fixed-width CIF or Network Rail JSON timetable) and
+returns a list of data tables.
 }
