@@ -15,7 +15,8 @@
 #'   including shapes, frequencies, transfers, pathways, levels, feed_info and
 #'   the GTFS v1 (fare_attributes/fare_rules) and Fares v2 (areas, stop_areas,
 #'   networks, route_networks, rider_categories, fare_media, fare_products,
-#'   fare_leg_rules, fare_transfer_rules) fare tables
+#'   fare_leg_rules, fare_leg_join_rules, fare_transfer_rules, timeframes) fare
+#'   tables
 #' * non-standard columns and tables (reported as notes, the spec allows them)
 #' * duplicated primary keys in every table
 #' * referential integrity of every foreign key between tables
@@ -161,6 +162,9 @@ gtfs_validate_internal <- function(gtfs, good_news = FALSE) {
       op = c("leg_group_id", "network_id", "from_area_id", "to_area_id",
              "from_timeframe_group_id", "to_timeframe_group_id",
              "rule_priority")),
+    fare_leg_join_rules = list(
+      req = c("from_network_id", "to_network_id"),
+      op = c("from_stop_id", "to_stop_id")),
     fare_transfer_rules = list(
       req = "fare_transfer_type",
       op = c("from_leg_group_id", "to_leg_group_id", "transfer_count",
@@ -354,6 +358,17 @@ gtfs_validate_internal <- function(gtfs, good_news = FALSE) {
            "leg_group_id", allow_blank = TRUE)
   check_fk("fare_transfer_rules", "fare_product_id", "fare_products",
            "fare_product_id", allow_blank = TRUE)
+  for (col in c("from_network_id", "to_network_id")) {
+    check_fk("fare_leg_join_rules", col, "networks", "network_id")
+  }
+  for (col in c("from_stop_id", "to_stop_id")) {
+    check_fk("fare_leg_join_rules", col, "stops", "stop_id",
+             allow_blank = TRUE)
+  }
+  for (col in c("from_timeframe_group_id", "to_timeframe_group_id")) {
+    check_fk("fare_leg_rules", col, "timeframes", "timeframe_group_id",
+             allow_blank = TRUE)
+  }
   check_fk("timeframes", "service_id", "calendar", "service_id")
 
   # a service must exist in calendar or calendar_dates
@@ -786,7 +801,7 @@ gtfs_validate_internal <- function(gtfs, good_news = FALSE) {
     }
   }
   check_currency("fare_products", "currency")
-  check_enum("fare_media", "fare_media_type", c(0:2, 4), allow_na = FALSE)
+  check_enum("fare_media", "fare_media_type", 0:4, allow_na = FALSE)
   if (has_col("rider_categories", "is_default_fare_category") &&
       has_rows("rider_categories")) {
     n_default <- sum(
@@ -826,7 +841,9 @@ gtfs_validate_internal <- function(gtfs, good_news = FALSE) {
   }
   if (has_rows("calendar") && has_rows("trips") &&
       has_col("calendar", "service_id") && has_col("trips", "service_id")) {
-    unused <- !gtfs$calendar$service_id %in% gtfs$trips$service_id
+    unused <- !gtfs$calendar$service_id %in%
+      c(as.character(gtfs$trips$service_id),
+        as.character(gtfs$timeframes$service_id))
     if (any(unused)) {
       note("Note", "calendar", sum(unused),
            " service(s) not used by any trips: ",
@@ -890,10 +907,13 @@ gtfs_force_valid <- function(gtfs) {
   gtfs$stop_times <- gtfs$stop_times[gtfs$stop_times$stop_id %in%  gtfs$stops$stop_id,]
 
   # 6. Calendar that have service_id that doesn't exist in trip
-  gtfs$calendar <- gtfs$calendar[gtfs$calendar$service_id %in%  gtfs$trips$service_id,]
+  # or in the timeframes of time of day fares
+  used_services <- c(as.character(gtfs$trips$service_id),
+                     as.character(gtfs$timeframes$service_id))
+  gtfs$calendar <- gtfs$calendar[gtfs$calendar$service_id %in% used_services,]
 
   # 7. Calendar_dates that have service_id that doesn't exist in trip
-  gtfs$calendar_dates <- gtfs$calendar_dates[gtfs$calendar_dates$service_id %in%  gtfs$trips$service_id,]
+  gtfs$calendar_dates <- gtfs$calendar_dates[gtfs$calendar_dates$service_id %in% used_services,]
 
   # 8. Optional tables (shapes, frequencies, transfers, pathways, fare tables)
   # that reference stops, routes or trips that don't exist. Dangling

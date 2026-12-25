@@ -1,3 +1,45 @@
+# UK2GTFS (development version)
+
+* New `gtfs_add_tfl_fares()` adds Transport for London's flat bus and tram fare
+  and the Hopper fare to a GTFS object, such as the TNDS London file converted
+  with `transxchange2gtfs()`, as GTFS v1 fares, GTFS Fares v2 or both. TfL has
+  no fares feed, so the prices, Hopper period and operators are presets that
+  can be changed with `tfl_fare_settings()` and `tfl_operators()`.
+  `tfl_fare_routes()` reports which routes are priced and why the others are
+  not. See the *Adding Fares* vignette for how the Hopper fare is simplified.
+* New `gtfs_add_tfl_rail_fares()` does the same for the London Underground and
+  Docklands Light Railway, whose fares depend on zones, on going through Zone 1
+  and on the time of day. The prices (`tfl_zone_fares()`), peak times and other
+  rules (`tfl_rail_fare_settings()`), station zones (`tfl_station_zones`) and
+  the zones charged between each pair of stations (`tfl_station_pairs`) can all
+  be changed. GTFS v1 has no time of day, so it carries either the peak or the
+  off-peak fare. `payment` chooses pay as you go or paper tickets, and
+  `travel_date` with `travel_time` gives only the fares at that moment.
+  In a GTFS merged from the TNDS London file and the National Rail timetable it
+  also prices the London Overground and Elizabeth line, so that a journey mixing
+  them with the Tube has one fare, with the Elizabeth line's own prices to
+  Heathrow (`tfl_heathrow_fares()`).
+* New `gtfs_add_tfl_river_fares()` prices London's river buses, cable car and
+  Woolwich Ferry, with presets in `tfl_river_fare_settings()`,
+  `tfl_river_zone_fares()` and `tfl_piers()`. `tfl_fare_types()` lists the kinds
+  of fare each of the three functions can use.
+* `gtfs_add_railfares()` converts the Oyster and contactless prices in the
+  National Rail fares feed. Before, only the off-peak ones were, so London
+  Overground and Elizabeth line journeys in the peak had the price of a paper
+  ticket: GBP 7.00, not GBP 2.30, from Highbury & Islington to Stratford. The new
+  `payment` argument (`fares_payment` in `atoc2gtfs()`) chooses tickets, pay as you go or both, and
+  in Fares v2 pay as you go fares have Oyster and contactless as their
+  `fare_media`. Results change for London and other pay as you go areas; use
+  `payment = "ticket"` for tickets alone.
+* `gtfs_add_railfares()` with a `travel_date` but no `travel_time` also applies
+  the all-day restrictions that the feed writes as starting at 00:01.
+* `gtfs_validate_internal()` checks `fare_leg_join_rules` and the timeframes in
+  `fare_leg_rules`. `gtfs_clip()` and `gtfs_force_valid()` keep calendar
+  services that only fare timeframes use, and `gtfs_clip()` keeps agencies that
+  only fares use.
+* `gtfs_validate_internal()` accepts `fare_media_type = 3` (contactless bank
+  cards), which GTFS Fares v2 allows.
+
 # UK2GTFS 0.4.2
 
 ## CRAN preparation & modernisation

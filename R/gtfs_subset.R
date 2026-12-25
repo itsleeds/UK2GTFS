@@ -52,9 +52,14 @@ gtfs_clip <- function(gtfs, bounds) {
 
   gtfs$trips <- gtfs$trips[gtfs$trips$trip_id %in% unique(gtfs$stop_times$trip_id), ]
   gtfs$routes <- gtfs$routes[gtfs$routes$route_id %in% unique(gtfs$trips$route_id), ]
-  gtfs$calendar <- gtfs$calendar[gtfs$calendar$service_id %in% unique(gtfs$trips$service_id), ]
-  gtfs$calendar_dates <- gtfs$calendar_dates[gtfs$calendar_dates$service_id %in% unique(gtfs$trips$service_id), ]
-  gtfs$agency <- gtfs$agency[gtfs$agency$agency_id %in% unique(gtfs$routes$agency_id), ]
+  # services can also be used by fare timeframes, and agencies by fares
+  used_services <- unique(c(as.character(gtfs$trips$service_id),
+                            as.character(gtfs$timeframes$service_id)))
+  gtfs$calendar <- gtfs$calendar[gtfs$calendar$service_id %in% used_services, ]
+  gtfs$calendar_dates <- gtfs$calendar_dates[gtfs$calendar_dates$service_id %in% used_services, ]
+  used_agencies <- unique(c(as.character(gtfs$routes$agency_id),
+                            as.character(gtfs$fare_attributes$agency_id)))
+  gtfs$agency <- gtfs$agency[gtfs$agency$agency_id %in% used_agencies, ]
 
   # Keep the optional tables (shapes, frequencies, transfers, fares etc.)
   # consistent with what remains of the core tables
@@ -71,7 +76,8 @@ gtfs_clip <- function(gtfs, bounds) {
 #' exist, which makes the feed invalid. This prunes the optional tables -
 #' shapes, frequencies, transfers, pathways, the GTFS v1 fare tables
 #' (fare_attributes/fare_rules) and the GTFS Fares v2 tables (areas,
-#' stop_areas, networks, route_networks, fare_leg_rules, fare_transfer_rules,
+#' stop_areas, networks, route_networks, fare_leg_rules, fare_leg_join_rules,
+#' fare_transfer_rules,
 #' fare_products, rider_categories, fare_media) - so that every reference
 #' points at a surviving row. Tables that are absent are left absent.
 #'
@@ -183,6 +189,23 @@ gtfs_prune_orphans <- function(gtfs) {
       keep <- keep & blank_or(flr$network_id, unique(gtfs$networks$network_id))
     }
     gtfs$fare_leg_rules <- flr[keep, ]
+  }
+
+  if (has("fare_leg_join_rules")) {
+    fjr <- gtfs$fare_leg_join_rules
+    keep <- rep(TRUE, nrow(fjr))
+    if (has("stops")) {
+      for (col in intersect(c("from_stop_id", "to_stop_id"), names(fjr))) {
+        keep <- keep & blank_or(fjr[[col]], unique(gtfs$stops$stop_id))
+      }
+    }
+    if (has("networks")) {
+      for (col in intersect(c("from_network_id", "to_network_id"),
+                            names(fjr))) {
+        keep <- keep & fjr[[col]] %in% gtfs$networks$network_id
+      }
+    }
+    gtfs$fare_leg_join_rules <- fjr[keep, ]
   }
 
   if (has("fare_transfer_rules") && has("fare_leg_rules") &&

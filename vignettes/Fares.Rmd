@@ -306,3 +306,219 @@ national fares archive against a regional GTFS does not flood the log.
 
 `transxchange2gtfs()` has its own `ncores` argument for building the timetable
 feed in parallel.
+
+## Transport for London bus and tram fares
+
+Transport for London (TfL) buses are not in the BODS fares archive, and TfL
+does not publish a fares feed. Its bus and tram fares are simple enough not to
+need one: every journey costs the same, and the **Hopper fare** makes further
+bus and tram journeys free for an hour. UK2GTFS therefore has the prices and
+rules built in as presets.
+
+```{r tfl}
+# The London file of the Traveline National Dataset
+london <- transxchange2gtfs("L.zip", ncores = 2)
+
+london_v1 <- gtfs_add_tfl_fares(london, fares_version = 1)
+london_v2 <- gtfs_add_tfl_fares(london, fares_version = 2)
+gtfs_write(london_v2, "output", name = "london_with_fares_v2")
+```
+
+### Changing the presets
+
+The presets are the fares from 1 November 2026. The package does not check for
+later changes, so compare them with
+[TfL's fares page](https://tfl.gov.uk/how-to-pay/check-travel-costs/bus-and-tram-fares).
+
+```{r tfl-settings}
+gtfs_add_tfl_fares(
+  london,
+  fares_version = 2,
+  fares = tfl_fare_settings(adult = 1.95, half_fare = 0.95,
+                            hopper_minutes = 50)
+)
+```
+
+| Setting | Preset | Notes |
+|---|---|---|
+| `adult` | £1.85 | |
+| `half_fare` | £0.90 | 50% discount photocards. Set to `NULL` to leave out |
+| `free` | £0 | e.g. children with a Zip photocard. Set to `NULL` to leave out |
+| `hopper_minutes` | 60 | `NULL` turns the Hopper fare off |
+| `hopper_transfers` | unlimited | GTFS v1 can only express 0, 1, 2 or unlimited |
+| `hopper_measure` | `"boarding"` | `"arrival"` is stricter. Fares v2 only |
+
+GTFS v1 has no passenger types, so it carries one price, chosen with `rider`.
+
+### Which routes are priced
+
+Only TfL buses and trams. The Underground and Docklands Light Railway, and the
+river buses and cable car, have functions of their own, described below.
+Coaches and other operators' buses are left without a fare, which GTFS defines
+as unknown, not free. TfL's buses are run by contractors, some of
+which also run their own buses at their own fares, so routes are chosen by
+operator, route number and how much of the route is in Greater London. Check
+the choice, and correct it if needed:
+
+```{r tfl-routes}
+routes <- tfl_fare_routes(london)
+routes[!routes$tfl_fare, ]
+
+gtfs_add_tfl_fares(london, include = "123", exclude = c("456", "789"))
+```
+
+### How the Hopper fare is simplified
+
+* **Times are timetabled, not actual.** Whether a change is in time is judged
+  from scheduled departures, so late buses are ignored. Changes close to the
+  limit are the uncertain ones. Try different values of `hopper_minutes` to see
+  how much they matter.
+* **The hour starts when the first bus leaves its stop**, standing in for
+  touching in. In Fares v2 the last bus must leave within the limit. GTFS v1
+  does not say how the time is measured, so journey planners may differ.
+* **A Tube or train journey between two buses ends the Hopper fare in Fares
+  v2**, although TfL allows it, because transfer rules only join consecutive
+  legs. This cannot be adjusted. In v1 it depends on the journey planner.
+* **Daily and weekly caps and season tickets are not included.** GTFS cannot
+  express them, so a day of many journeys can cost more than TfL would charge.
+
+In GTFS v1 the fare belongs to an added "Transport for London" agency, because
+the Hopper fare works across operators. If a journey planner then finds no
+fare, set `fare_agency = NA`.
+
+## London Underground and DLR fares
+
+Tube and Docklands Light Railway fares depend on the zones travelled through,
+whether the journey goes through Zone 1, and the time of touching in. They are
+added separately, so the two functions can be used together or on their own:
+
+```{r tfl-rail}
+london_v2 <- gtfs_add_tfl_fares(london, fares_version = 2)
+london_v2 <- gtfs_add_tfl_rail_fares(london_v2, fares_version = 2)
+
+# GTFS v1 has no time of day, so choose the peak or off-peak fare
+london_v1 <- gtfs_add_tfl_fares(london, fares_version = 1)
+london_v1 <- gtfs_add_tfl_rail_fares(london_v1, fares_version = 1,
+                                     time = "peak")
+```
+
+### London Overground and Elizabeth line
+
+These are in the National Rail timetable, not the TNDS London file. To give a
+journey that changes between them and the Tube one fare, as TfL does, merge the
+two first:
+
+```{r tfl-overground}
+# National Rail fares, for the journeys TfL's zones do not cover
+rail <- atoc2gtfs("ttis123.zip", fares = "RJFAF123.ZIP", fares_version = 2,
+                  fares_payment = "payg", fares_travel_date = "2026-11-03",
+                  fares_travel_time = "08:00")
+both <- gtfs_merge(list(rail, london))
+both <- gtfs_add_tfl_rail_fares(both, fares_version = 2,
+                                travel_date = "2026-11-03",
+                                travel_time = "08:00")
+```
+
+* Journeys between stations in the London fare zones get TfL's fare. Others,
+  such as to Reading, keep the National Rail one.
+* The Elizabeth line has its own prices to Heathrow, which can be changed with
+  `tfl_heathrow_fares()`. The Tube from Heathrow is cheaper.
+* Changing between the Tube and other National Rail trains is not joined. TfL
+  charges a combined fare, and a journey planner adds the two up.
+* `rail_agencies = NULL` leaves the Overground and Elizabeth line as they are.
+
+### Choosing a fare type
+
+GTFS cannot hold every kind of fare at once, so choose when adding them.
+`tfl_fare_types()` lists the choices.
+
+```{r tfl-rail-types}
+# paper tickets, not pay as you go
+gtfs_add_tfl_rail_fares(london, fares_version = 2, payment = "ticket")
+
+# only the fares at one moment, with peak or off-peak worked out for each
+# journey. Also useful for journey planners that do not support timeframes
+gtfs_add_tfl_rail_fares(london, fares_version = 2,
+                        travel_date = "2026-11-03", travel_time = "17:30")
+
+# GTFS v1 has room for one passenger type
+gtfs_add_tfl_rail_fares(london, fares_version = 1, rider = "railcard",
+                        time = "offpeak")
+```
+
+### Changing the presets
+
+The prices are the pay as you go fares from March 2026, with TfL's correction
+of July 2026. Compare them with
+[TfL's fares page](https://tfl.gov.uk/how-to-pay/check-travel-costs/tube-and-rail-fares),
+because the package does not check for later changes.
+
+```{r tfl-rail-settings}
+prices <- tfl_zone_fares()
+prices$adult_peak[prices$inner_zone == 1 & prices$outer_zone == 2] <- 3.80
+
+gtfs_add_tfl_rail_fares(
+  london,
+  fares_version = 2,
+  fares = tfl_rail_fare_settings(zone_fares = prices,
+                                 peak_morning = c("06:30:00", "10:00:00"))
+)
+```
+
+| Setting | Preset | Notes |
+|---|---|---|
+| `zone_fares` | `tfl_zone_fares()` | Adult and child (11-15) prices for each range of zones |
+| `half_fare` | 0.5 | Share of the adult fare paid with a 50% discount photocard |
+| `railcard` | 2/3 | Share of the off-peak fare paid with a railcard on Oyster |
+| `child`, `free` | `TRUE` | Whether to include these passengers. Fares v2 only |
+| `peak_morning` | 06:30 to 09:30 | Mondays to Fridays, not bank holidays |
+| `peak_evening` | 16:00 to 19:00 | Mondays to Fridays, not bank holidays |
+| `evening_to_zone1_offpeak` | `TRUE` | Evening journeys into Zone 1 are off-peak |
+| `heathrow_always_peak` | `TRUE` | Heathrow journeys through Zone 1 are always peak |
+| `heathrow_fares` | `tfl_heathrow_fares()` | Elizabeth line prices to and from Heathrow |
+| `interchange_metres` | 350 | See below. Fares v2 only |
+
+### How the fares are simplified
+
+* **Which zones are charged for is partly calculated.** TfL charges for the
+  route it expects, but does not publish it. `tfl_station_pairs` holds the
+  answer for each pair of stations, from the timetable and from looking up the
+  uncertain pairs in TfL's single fare finder. In random samples it gave TfL's
+  price for 99% of Tube and DLR pairs outside Zone 1, and for 85% of pairs with
+  an Overground or Elizabeth line station. To correct others, edit the table
+  and pass it as `pairs`.
+* **Times are timetabled.** Peak or off-peak is decided by when the first train
+  leaves, not when someone touches in a few minutes earlier.
+* **Walking between nearby stations.** TfL treats this as one journey at some
+  places. Its list is not published as data, so any two stations within
+  `interchange_metres` count.
+* **Changing trains needs `fare_leg_join_rules`** in Fares v2. This table is
+  new, and a journey planner that ignores it will charge for every train.
+* **Some Overground journeys cost more than shown**, because TfL charges its
+  higher National Rail prices if it expects another operator's train to be used
+  for part of the way.
+* **Caps and Travelcards are not included.** GTFS cannot express them. A cap
+  limits what a day's journeys cost in total, so a single journey is normally
+  charged in full.
+
+## River buses, the cable car and the Woolwich Ferry
+
+These have prices of their own and are outside TfL's daily cap:
+
+```{r tfl-river}
+london_v2 <- gtfs_add_tfl_river_fares(london_v2, fares_version = 2)
+
+# tickets bought in the app
+gtfs_add_tfl_river_fares(london, payment = "online")
+
+# a cheaper cable car
+gtfs_add_tfl_river_fares(london,
+                         fares = tfl_river_fare_settings(cable_car = 5))
+```
+
+River buses charge by zone (West, Central and East), with a lower price for some
+short crossings. With pay as you go, their off-peak time is 06:35 to 09:27 on
+Mondays to Fridays, and every other time is peak. The prices were read from the
+[operator's site](https://www.thamesclippers.com/plan-your-journey/ticket-information)
+in December 2026. Returns, season tickets and discounts for Travelcard holders
+are not included.

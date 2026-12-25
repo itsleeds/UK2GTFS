@@ -16,10 +16,11 @@
 #' @param ticket_class "standard"/"first"
 #' @param ticket_type "single"/"return"/"season"
 #' @param walkup_only keep only Anytime/Off-Peak/Super Off-Peak tickets
+#' @param payment "any", "ticket" (no pay as you go fares) or "payg"
 #' @return data.table of selected ticket type records
 #' @noRd
 railfares_tickets <- function(fares, ticket_codes, ticket_class, ticket_type,
-                              walkup_only = TRUE) {
+                              walkup_only = TRUE, payment = "any") {
   tt <- fares$ticket_type
   if (!is.null(ticket_codes)) {
     sel <- tt[ticket_code %in% ticket_codes]
@@ -43,15 +44,58 @@ railfares_tickets <- function(fares, ticket_codes, ticket_class, ticket_type,
               ticket_group %in% c("S", "F") &  # exclude promotions and Euro tickets
               package_mkr == "N" &             # exclude packages
               max_passengers == 1L]            # exclude group/family tickets
+  payg <- railfares_is_payg(sel$description)
+  sel <- switch(payment, ticket = sel[!payg], payg = sel[payg], sel)
   if (walkup_only) {
     # Walk-up (turn-up-and-go) fares are the Anytime / Off-Peak /
     # Super Off-Peak families. Everything else in the flow file is trade,
     # advance-purchase tier, carnet or otherwise restricted ticketing whose
     # prices are misleading in a GTFS feed (e.g. GBP 0.05 ITX tickets).
-    sel <- sel[grepl("ANYTIME|OFF[ -]?PEAK|OFFPK", description,
-                     ignore.case = TRUE)]
+    sel <- sel[railfares_payg_fare(description) |
+                 (!railfares_is_payg(description) &
+                    grepl("ANYTIME|OFF[ -]?PEAK|OFFPK", description,
+                          ignore.case = TRUE))]
   }
   sel
+}
+
+
+#' Is a ticket type to do with pay as you go?
+#'
+#' Pay as you go prices are in the feed as ticket types that cannot be bought,
+#' such as PAP "PAYG PEAK INFO" and POC "CPAY OffPK INFO" (contactless only).
+#' @param description character, ticket type descriptions
+#' @return logical
+#' @noRd
+railfares_is_payg <- function(description) {
+  grepl("PAYG|CPAY|OYSTER", description, ignore.case = TRUE)
+}
+
+
+#' Is it the price of a pay as you go journey?
+#'
+#' And not a cap, a penalty for not touching in or out, or a test record.
+#' @param description character
+#' @return logical
+#' @noRd
+railfares_payg_fare <- function(description) {
+  railfares_is_payg(description) &
+    grepl("PEAK|OFFPK|\\bPK\\b|ANYTIME|SINGLE", description,
+          ignore.case = TRUE) &
+    !grepl("\\bCAP\\b|TEST", description, ignore.case = TRUE)
+}
+
+
+#' How a ticket type is paid for, as GTFS Fares v2 fare media
+#' @param description character, ticket type descriptions
+#' @return character, "ticket", "oyster" or "contactless"; PAYG tickets for
+#'   either kind of card are "both"
+#' @noRd
+railfares_media <- function(description) {
+  # only the London fares named "PAYG ... INFO" can be paid with an Oyster card
+  ifelse(!railfares_is_payg(description), "ticket",
+         ifelse(grepl("^PAYG.* INFO$", description, ignore.case = TRUE),
+                "both", "contactless"))
 }
 
 
@@ -219,6 +263,31 @@ railfares_check_scenario <- function(travel_date, travel_time, booking_date) {
 }
 
 
+#' Stop if a travel date is not in the timetable
+#'
+#' The timetable cannot serve trips outside its calendar, so a scenario beyond
+#' it describes journeys the GTFS does not contain.
+#'
+#' @param gtfs GTFS object
+#' @param travel_date Date or NULL
+#' @noRd
+fares_check_travel_date <- function(gtfs, travel_date) {
+  if (is.null(travel_date) || is.null(gtfs$calendar) ||
+        nrow(gtfs$calendar) == 0) {
+    return(invisible())
+  }
+  tt_range <- suppressWarnings(range(c(
+    railfares_as_date(gtfs$calendar$start_date),
+    railfares_as_date(gtfs$calendar$end_date)), na.rm = TRUE))
+  if (!anyNA(tt_range) &&
+        (travel_date < tt_range[1] || travel_date > tt_range[2])) {
+    stop("travel_date (", travel_date, ") is outside the timetable ",
+         "coverage of this GTFS (", tt_range[1], " to ", tt_range[2], ")",
+         call. = FALSE)
+  }
+}
+
+
 #' Does a MMDD date band + day-of-week marker match a date?
 #'
 #' @param date_from,date_to character MMDD band (from > to wraps year end)
@@ -325,8 +394,9 @@ railfares_filter_restrictions <- function(base, fares, travel_date,
   if (nrow(act) == 0) return(base)
 
   if (is.null(travel_time)) {
-    # date-only scenario: apply only all-day prohibitions
-    act <- act[minutes_from == 0L & minutes_to >= 1439L]
+    # date-only scenario: apply only all-day prohibitions, some of which are
+    # written as starting at 00:01
+    act <- act[minutes_from <= 1L & minutes_to >= 1439L]
     if (nrow(act) == 0) return(base)
     in_window <- function(from, to) rep(TRUE, length(from))
   } else {
@@ -509,6 +579,28 @@ railfares_discount <- function(base, tickets, fares, status) {
 #' rounding rules file (FRR) is *not* applied, so calculated discount prices
 #' can differ from retail prices by a few pence.
 #'
+#' **Pay as you go in London and beyond**
+#'
+#' The feed holds the Oyster and contactless prices of National Rail, London
+#' Overground and Elizabeth line journeys, as ticket types such as `PAP`
+#' ("PAYG PEAK INFO") and `POP` ("PAYG OFFPK INFO"). They are far lower than
+#' the paper ticket: Highbury & Islington to Stratford is GBP 7.00 with a
+#' ticket and GBP 2.30 by pay as you go. `payment` chooses between them.
+#'
+#' * The off-peak price is only right off-peak. GTFS v1 uses the cheapest
+#'   fare, so without a `travel_date` and `travel_time` it is always the
+#'   off-peak one.
+#' * Some pairs of stations have several pay as you go prices, by route.
+#'   GTFS v1 uses the cheapest, but TfL charges for the route it expects people
+#'   to take, so journeys with a change can cost more than shown.
+#' * The Elizabeth line stations without National Rail trains (such as Tottenham
+#'   Court Road and Canary Wharf) have hardly any prices in the feed, because
+#'   it prices them as Underground zones, not as stations.
+#' * Prices from stations where only contactless is accepted, such as Reading,
+#'   have restrictions in the feed that remove them for some travel dates.
+#' * Caps cannot be expressed in GTFS. The child price is half the adult one,
+#'   which on TfL services is not quite the Zip Oyster fare.
+#'
 #' **Restrictions and scenario conversion**
 #'
 #' GTFS has no general way to say *when* a ticket is valid, so by default
@@ -565,6 +657,10 @@ railfares_discount <- function(base, tickets, fares, status) {
 #'   converted, which includes trade, carnet and advance-purchase tier
 #'   tickets whose headline prices are misleading (some are as low as
 #'   GBP 0.05). Ignored when `ticket_codes` is given.
+#' @param payment character, how the journey is paid for: `"any"` (default)
+#'   converts both tickets and pay as you go fares, `"ticket"` leaves pay as you
+#'   go out, and `"payg"` converts nothing else. Ignored when `ticket_codes` is
+#'   given. See Details.
 #' @param rider_categories character, any of `"adult"`, `"child"`. Which
 #'   passenger types to emit (GTFS Fares v2 only). Default
 #'   `c("adult","child")`.
@@ -599,6 +695,10 @@ railfares_discount <- function(base, tickets, fares, status) {
 #' # GTFS v2: adult/child/16-25 railcard singles and returns
 #' gtfs_v2 <- gtfs_add_railfares(gtfs, fares, fares_version = 2,
 #'                               railcards = "YNG")
+#' # Pay as you go, in the morning peak
+#' gtfs_p <- gtfs_add_railfares(gtfs, fares, payment = "payg",
+#'                              travel_date = as.Date("2026-08-03"),
+#'                              travel_time = "08:00")
 #' # Scenario: departing 08:00 on 3 August, booked 1 July - peak-time
 #' # walk-up fares plus the Advance tiers bookable a month ahead
 #' gtfs_s <- gtfs_add_railfares(gtfs, fares, fares_version = 2,
@@ -621,26 +721,16 @@ gtfs_add_railfares <- function(gtfs,
                                travel_date = NULL,
                                travel_time = NULL,
                                booking_date = NULL,
-                               silent = TRUE) {
+                               silent = TRUE,
+                               payment = c("any", "ticket", "payg")) {
   checkmate::assert_choice(fares_version, c(1, 2))
+  payment <- match.arg(payment)
   scenario <- railfares_check_scenario(travel_date, travel_time, booking_date)
   travel_date <- scenario$travel_date
   travel_time <- scenario$travel_time
   booking_date <- scenario$booking_date
 
-  # the timetable cannot serve trips outside its calendar, so a scenario
-  # beyond it describes journeys this GTFS does not contain
-  if (!is.null(travel_date) && !is.null(gtfs$calendar) &&
-      nrow(gtfs$calendar) > 0) {
-    tt_range <- suppressWarnings(range(c(
-      railfares_as_date(gtfs$calendar$start_date),
-      railfares_as_date(gtfs$calendar$end_date)), na.rm = TRUE))
-    if (!anyNA(tt_range) &&
-        (travel_date < tt_range[1] || travel_date > tt_range[2])) {
-      stop("travel_date (", travel_date, ") is outside the timetable ",
-           "coverage of this GTFS (", tt_range[1], " to ", tt_range[2], ")")
-    }
-  }
+  fares_check_travel_date(gtfs, travel_date)
 
   if (is.character(fares)) {
     read_date <- if (is.null(travel_date)) Sys.Date() else travel_date
@@ -668,10 +758,10 @@ gtfs_add_railfares <- function(gtfs,
   }
 
   tickets <- railfares_tickets(fares, ticket_codes, ticket_class, ticket_type,
-                               walkup_only = walkup_only)
+                               walkup_only = walkup_only, payment = payment)
 
   # bring in Advance tickets bookable at the requested horizon
-  if (!is.null(booking_date) && is.null(ticket_codes)) {
+  if (!is.null(booking_date) && is.null(ticket_codes) && payment != "payg") {
     adv_codes <- railfares_advance_tickets(fares, booking_date, travel_date,
                                            travel_time)
     adv <- railfares_tickets(fares, NULL, ticket_class, ticket_type,
@@ -936,15 +1026,18 @@ gtfs_add_railfares_v2 <- function(gtfs, fares, base, tickets,
     network_id = "rail", route_id = rail_routes)
 
   fare_media <- data.table::data.table(
-    fare_media_id = "ticket",
-    fare_media_name = "Rail ticket",
-    fare_media_type = 1L)  # physical paper ticket
+    fare_media_id = c("ticket", "oyster", "contactless"),
+    fare_media_name = c("Rail ticket", "Oyster card",
+                        "Contactless card or device"),
+    fare_media_type = 1:3)  # paper ticket, transit card, contactless
 
   # ---- products and leg rules --------------------------------------------
   ticket_names <- stats::setNames(tickets$description, tickets$ticket_code)
   rider_names <- stats::setNames(
     vapply(rider_tbl, function(x) x$rider_category_name, ""),
     vapply(rider_tbl, function(x) x$rider_category_id, ""))
+  ticket_media <- stats::setNames(railfares_media(tickets$description),
+                                  tickets$ticket_code)
   valid_codes <- unique(members$code)
 
   fare_products <- list()
@@ -956,12 +1049,20 @@ gtfs_add_railfares_v2 <- function(gtfs, fares, base, tickets,
     # a product is a ticket at a price for a rider category
     x[, fare_product_id := paste0(tolower(ticket_code), "_", rc_id, "_", fare)]
     prods <- unique(x[, c("fare_product_id", "ticket_code", "fare")])
+    # one row for each way of paying; discounts need an Oyster card
+    media <- ticket_media[prods$ticket_code]
+    twice <- media == "both" & rc_id == "adult"
+    media[media == "both"] <- "oyster"
+    prods$fare_media_id <- media
+    also <- prods[twice]
+    also$fare_media_id <- rep("contactless", nrow(also))
+    prods <- rbind(prods, also)
     fare_products[[rc_id]] <- data.table::data.table(
       fare_product_id = prods$fare_product_id,
       fare_product_name = paste0(ticket_names[prods$ticket_code], " (",
                                  rider_names[rc_id], ")"),
       rider_category_id = rc_id,
-      fare_media_id = "ticket",
+      fare_media_id = prods$fare_media_id,
       amount = round(prods$fare / 100, 2),
       currency = "GBP")
 
@@ -986,7 +1087,10 @@ gtfs_add_railfares_v2 <- function(gtfs, fares, base, tickets,
     return(gtfs)
   }
   fare_products <- unique(data.table::rbindlist(fare_products))
-  fare_products <- fare_products[!duplicated(fare_product_id)]
+  fare_products <- unique(fare_products,
+                          by = c("fare_product_id", "fare_media_id"))
+  fare_media <- fare_media[fare_media$fare_media_id %in%
+                             fare_products$fare_media_id, ]
   fare_leg_rules <- unique(data.table::rbindlist(fare_leg_rules))
   rider_categories_tbl <- data.table::rbindlist(rider_tbl)
   # keep only categories that ended up with a fare product, and make sure
@@ -1010,7 +1114,7 @@ gtfs_add_railfares_v2 <- function(gtfs, fares, base, tickets,
   gtfs$networks <- rbind_fares(gtfs$networks, networks)
   gtfs$route_networks <- rbind_fares(gtfs$route_networks, route_networks)
   gtfs$rider_categories <- rbind_fares(gtfs$rider_categories, rider_categories_tbl)
-  gtfs$fare_media <- rbind_fares(gtfs$fare_media, fare_media)
+  gtfs$fare_media <- tfl_add_new(gtfs$fare_media, fare_media, "fare_media_id")
   gtfs$fare_products <- rbind_fares(gtfs$fare_products, fare_products)
   gtfs$fare_leg_rules <- rbind_fares(gtfs$fare_leg_rules, fare_leg_rules)
   gtfs
