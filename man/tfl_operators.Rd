@@ -15,10 +15,12 @@ and tram fare. Edit the table and pass it back to change them.
 }
 \details{
 TfL's buses are run by contractors, so no single operator code
-marks a TfL service. \code{code} is the operator's National Operator Code or
-the two-letter code TfL uses in its own TransXChange files, which
-\code{\link[=transxchange2gtfs]{transxchange2gtfs()}} keeps as the \code{agency_id}. \code{routes}
-says which of an operator's routes count:
+marks a TfL service. \code{code} is the operator's National Operator Code, or
+the short code in TfL's own TransXChange files, which is what the TNDS
+London file holds and \code{\link[=transxchange2gtfs]{transxchange2gtfs()}} keeps as the \code{agency_id}. TfL's
+files only cover an operator's TfL work, so an operator can be \code{"all"}
+under its short code and \code{"listed"} under its National Operator Code.
+\code{routes} says which of an operator's routes count:
 \itemize{
 \item \code{"all"}: the operator's London business is TfL work, so every tram
 route it runs is included, and every bus route with a stop in Greater

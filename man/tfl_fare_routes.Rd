@@ -48,7 +48,8 @@ their stops carry national codes. For operators marked \code{"listed"}, the
 route's number must be in \code{route_list} and at least \code{min_london_share} of
 its stops must be in Greater London (their ATCO code starts with 490). The
 share matters because numbers are reused: Metrobus and TfL run different
-routes called 411.
+routes called 411. Rail replacement buses, numbered like \code{DL-3}, are left
+out.
 
 The operator is read from \code{agency_noc} where the feed has one, as the Bus
 Open Data Service's GTFS does, and otherwise from \code{agency_id}, which is

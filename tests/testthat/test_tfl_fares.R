@@ -258,3 +258,22 @@ test_that("TfL's own operator codes work, but only in London", {
   expect_false(r$tfl_fare[1])
   expect_equal(r$reason[1], "too few stops in London")
 })
+
+test_that("operator codes are unique and cover TfL's own files", {
+  ops <- tfl_operators()
+  expect_false(anyDuplicated(ops$code) > 0)
+  # bus and tram operators in the TNDS London file of October 2026
+  expect_true(all(c("ML", "IF", "LC", "MN", "LU", "LG", "CX", "SK", "SL",
+                    "TE", "MT", "BE", "ME", "SV", "LO", "LI", "UN", "DC",
+                    "TCL", "FB") %in% ops$code))
+  # rail replacement, hotel and airport buses do not charge the fare
+  expect_false(any(c("RRS", "HH", "BM", "DBSE", "SS") %in% ops$code))
+})
+
+test_that("rail replacement filed under a bus operator is not priced", {
+  g <- tfl_test_gtfs()
+  g$routes$route_short_name[2] <- "DL-3"
+  r <- tfl_fare_routes(g)
+  expect_false(r$tfl_fare[2])
+  expect_equal(r$reason[2], "rail replacement")
+})

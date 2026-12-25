@@ -87,10 +87,12 @@ tfl_fare_settings <- function(adult = 1.85,
 #' and tram fare. Edit the table and pass it back to change them.
 #'
 #' @details TfL's buses are run by contractors, so no single operator code
-#'   marks a TfL service. `code` is the operator's National Operator Code or
-#'   the two-letter code TfL uses in its own TransXChange files, which
-#'   [transxchange2gtfs()] keeps as the `agency_id`. `routes`
-#'   says which of an operator's routes count:
+#'   marks a TfL service. `code` is the operator's National Operator Code, or
+#'   the short code in TfL's own TransXChange files, which is what the TNDS
+#'   London file holds and [transxchange2gtfs()] keeps as the `agency_id`. TfL's
+#'   files only cover an operator's TfL work, so an operator can be `"all"`
+#'   under its short code and `"listed"` under its National Operator Code.
+#'   `routes` says which of an operator's routes count:
 #'
 #'   * `"all"`: the operator's London business is TfL work, so every tram
 #'     route it runs is included, and every bus route with a stop in Greater
@@ -106,35 +108,54 @@ tfl_fare_settings <- function(adult = 1.85,
 #' tfl_operators()
 #' @md
 tfl_operators <- function() {
+  # National Operator Codes, then the codes in TfL's own files. Every code in
+  # the October 2026 TNDS London file is here except those of services that do
+  # not charge the TfL fare: hotel and airport buses, rail replacement, the
+  # Underground, the DLR, the cable car and boats.
   x <- c(
     "ABLO", "Transport UK London Bus", "all",
-    "CX",   "Transport UK London Bus", "all",
-    "TE",   "Transport UK London Bus", "all",
     "ALNO", "Arriva London North", "all",
     "ALSO", "Arriva London South", "all",
-    "ARVA", "Arriva London", "all",
+    "ARVA", "Arriva London North", "all",
     "AVLO", "Arriva London", "all",
-    "CC",   "First Capital East", "all",
     "DLBU", "Docklands Buses", "all",
-    "ELBG", "Stagecoach London (East London)", "all",
-    "IF",   "Stagecoach London (East London)", "all",
-    "LIBC", "Stagecoach London", "all",
+    "ELBG", "Stagecoach London", "all",
     "GAHL", "Go-Ahead London", "all",
+    "LIBC", "Lea Interchange Bus Company", "all",
     "LOTR", "London Transit", "all",
     "LSOV", "London Sovereign", "all",
-    "SV",   "London Sovereign", "all",
     "LUTD", "London United", "all",
-    "LU",   "London United", "all",
-    "MTLN", "Metroline Travel", "all",
+    "MTLN", "Metroline", "all",
     "QULN", "Quality Line", "all",
-    "EB",   "Quality Line", "all",
-    "TRAM", "London Tramlink", "all",
+    "TRAM", "London Trams", "all",
+    "FALC", "Falcon Coaches", "listed",
     "GOCH", "Go-Coach Hire", "listed",
     "METR", "Metrobus", "listed",
     "SULV", "Sullivan Buses", "listed",
-    "SN",   "Sullivan Buses", "listed",
     "UNIB", "Uno", "listed",
-    "UN",   "Uno", "listed")
+    "BE",   "Blue Triangle", "all",
+    "CC",   "First Capital East", "all",
+    "CX",   "Transport UK London Bus", "all",
+    "DC",   "Docklands Buses", "all",
+    "EB",   "Quality Line", "all",
+    "FB",   "Falcon Coaches", "all",
+    "IF",   "East London Bus & Coach Company", "all",
+    "LC",   "London Central", "all",
+    "LG",   "London General", "all",
+    "LI",   "Lea Interchange Bus Company", "all",
+    "LO",   "London Transit", "all",
+    "LU",   "London United", "all",
+    "ME",   "Metrobus", "all",
+    "ML",   "Metroline Travel", "all",
+    "MN",   "Arriva London North", "all",
+    "MT",   "Metroline West", "all",
+    "SK",   "South East London & Kent Bus Company", "all",
+    "SL",   "Arriva London South", "all",
+    "SN",   "Sullivan Buses", "all",
+    "SV",   "London Sovereign", "all",
+    "TCL",  "London Trams", "all",
+    "TE",   "Transport UK London Bus", "all",
+    "UN",   "Uno", "all")
   x <- matrix(x, ncol = 3, byrow = TRUE)
   data.frame(code = x[, 1], operator = x[, 2], routes = x[, 3],
              stringsAsFactors = FALSE)
@@ -156,7 +177,8 @@ tfl_operators <- function() {
 #'   route's number must be in `route_list` and at least `min_london_share` of
 #'   its stops must be in Greater London (their ATCO code starts with 490). The
 #'   share matters because numbers are reused: Metrobus and TfL run different
-#'   routes called 411.
+#'   routes called 411. Rail replacement buses, numbered like `DL-3`, are left
+#'   out.
 #'
 #'   The operator is read from `agency_noc` where the feed has one, as the Bus
 #'   Open Data Service's GTFS does, and otherwise from `agency_id`, which is
@@ -227,6 +249,10 @@ tfl_fare_routes <- function(gtfs,
   reason[!in_london] <- "too few stops in London"
   reason[rule %in% "listed" & !listed] <- "not a TfL route number"
   reason[is.na(rule)] <- "not a TfL operator"
+  # A few rail replacement buses are filed under the bus company running them,
+  # e.g. DL-3 under Metroline. TfL numbers no ordinary route this way.
+  replacement <- grepl("^[A-Z]{2}-[0-9]+$", out$route_short_name)
+  reason[!is.na(rule) & replacement] <- "rail replacement"
   reason[!street] <- "not a bus or tram"
   priced <- reason %in% c("TfL operator", "TfL route number, in London")
 
