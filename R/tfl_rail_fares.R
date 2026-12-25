@@ -24,12 +24,14 @@
 #'   3517. They were read on 25 December 2026 and agree with
 #'   <https://tfl.gov.uk/how-to-pay/check-travel-costs/tube-and-rail-fares>.
 #'   The package does not check for later changes. The child fares are the Zip
-#'   Oyster 11-15 fares from the same decision.
+#'   Oyster 11-15 fares, and the ticket prices the adult and child cash single
+#'   fares, from the same decision.
 #'
 #' @return a data frame with one row for each range of zones: `inner_zone` and
 #'   `outer_zone`, the lowest and highest zone travelled in, and the prices in
-#'   GBP `adult_peak`, `adult_offpeak`, `child_peak` and `child_offpeak`. The
-#'   row for zone 0 is free travel between the Heathrow stations.
+#'   GBP `adult_peak`, `adult_offpeak`, `child_peak`, `child_offpeak`, and for
+#'   paper tickets `adult_ticket` and `child_ticket`. The row for zone 0 is
+#'   free travel between the Heathrow stations.
 #' @family TfL fares
 #' @export
 #' @examples
@@ -98,7 +100,14 @@ tfl_zone_fares <- function() {
   out$child_peak[long] <- 1.45
   out$child_offpeak[long] <- 1.45
   out$child_peak[key %in% c("1 8", "1 9")] <- 2.00
-  out[out$inner_zone == 0, c("child_peak", "child_offpeak")] <- 0
+  # paper tickets are one price, except on some of the longest journeys
+  out$adult_ticket <- 7
+  out$child_ticket <- 3.5
+  ticket <- match(key, c("1 7", "1 8", "1 9", "2 8", "2 9"))
+  out$adult_ticket[long] <- c(8.7, 9.9, 10.3, 8.6, 8.6)[ticket[long]]
+  out$child_ticket[long] <- c(4.3, 4.9, 5.1, 4.3, 4.3)[ticket[long]]
+  out[out$inner_zone == 0, c("child_peak", "child_offpeak", "adult_ticket",
+                             "child_ticket")] <- 0
   out
 }
 
@@ -108,14 +117,18 @@ tfl_zone_fares <- function() {
 #' Preset prices and rules for London Underground and Docklands Light Railway
 #' fares, for use with [gtfs_add_tfl_rail_fares()]. Every value can be changed.
 #'
-#' @details Daily and weekly caps, Travelcards, paper tickets (a flat GBP 7.00
-#'   in most zones) and railcard discounts are not settings. GTFS cannot
-#'   express a cap, and railcards only discount off-peak fares.
+#' @details Daily and weekly caps and Travelcards are not settings, because
+#'   GTFS cannot express them.
 #'
 #' @param zone_fares data frame of prices, see [tfl_zone_fares()].
 #' @param half_fare numeric, the share of the adult fare paid with a 50%
 #'   discount photocard, such as 16+ Zip Oyster, Jobcentre Plus Travel Discount
 #'   or 18-25 Care Leaver. Default 0.5. `NULL` leaves this category out.
+#' @param railcard numeric, the share of the adult off-peak fare paid with a
+#'   16-25, 26-30, Senior, HM Forces or Veterans Railcard loaded on an Oyster
+#'   card, and of any adult fare paid with a Disabled Persons Railcard. Default
+#'   2/3, worked out to the penny; TfL's own rounding may differ slightly.
+#'   `NULL` leaves these categories out.
 #' @param child,free logical, whether Fares v2 includes children aged 11-15,
 #'   who pay the child prices in `zone_fares`, and people who travel free, such
 #'   as children aged 5-10. Default `TRUE`.
@@ -142,6 +155,7 @@ tfl_zone_fares <- function() {
 tfl_rail_fare_settings <- function(
     zone_fares = tfl_zone_fares(),
     half_fare = 0.5,
+    railcard = 2 / 3,
     child = TRUE,
     free = TRUE,
     peak_morning = c("06:30:00", "09:30:00"),
@@ -150,7 +164,8 @@ tfl_rail_fare_settings <- function(
     heathrow_always_peak = TRUE,
     interchange_metres = 350) {
   checkmate::assert_data_frame(zone_fares, min.rows = 1)
-  prices <- c("adult_peak", "adult_offpeak", "child_peak", "child_offpeak")
+  prices <- c("adult_peak", "adult_offpeak", "child_peak", "child_offpeak",
+              "adult_ticket", "child_ticket")
   checkmate::assert_names(names(zone_fares), must.include = c(
     "inner_zone", "outer_zone", prices))
   for (p in prices) {
@@ -161,6 +176,7 @@ tfl_rail_fare_settings <- function(
     stop("zone_fares has more than one row for the same zones")
   }
   checkmate::assert_number(half_fare, lower = 0, upper = 1, null.ok = TRUE)
+  checkmate::assert_number(railcard, lower = 0, upper = 1, null.ok = TRUE)
   checkmate::assert_flag(child)
   checkmate::assert_flag(free)
   checkmate::assert_flag(evening_to_zone1_offpeak)
@@ -175,8 +191,9 @@ tfl_rail_fare_settings <- function(
          "which must end after it starts")
   }
   structure(list(zone_fares = as.data.frame(zone_fares),
-                 half_fare = half_fare, child = child, free = free,
-                 peak_morning = peak_morning, peak_evening = peak_evening,
+                 half_fare = half_fare, railcard = railcard, child = child,
+                 free = free, peak_morning = peak_morning,
+                 peak_evening = peak_evening,
                  evening_to_zone1_offpeak = evening_to_zone1_offpeak,
                  heathrow_always_peak = heathrow_always_peak,
                  interchange_metres = interchange_metres),
@@ -195,11 +212,25 @@ tfl_rail_fare_settings <- function(
 #' @details
 #' **What is priced**
 #'
-#' Every route whose stops are all Tube or DLR stations in `stations`. London
-#' Overground, the Elizabeth line and National Rail use the same or similar
-#' fares but are not in the TNDS London file and are not priced. Neither are
-#' the cable car and river buses, which have fares of their own, or the
-#' Woolwich Ferry, which is free.
+#' Every route whose stops are all Tube or DLR stations in `stations`. The
+#' London Overground, Elizabeth line and National Rail are not in the TNDS
+#' London file. [gtfs_add_railfares()] prices them, pay as you go included, in
+#' a GTFS from [atoc2gtfs()]. The river buses, cable car and Woolwich Ferry
+#' have a function of their own, [gtfs_add_tfl_river_fares()].
+#'
+#' **Choosing a fare type**
+#'
+#' GTFS cannot hold every fare at once, so some choices are made here, when the
+#' fares are added:
+#'
+#' * `payment`: pay as you go, or the dearer paper ticket.
+#' * `travel_date` and `travel_time`: the fares for one moment, the same kind
+#'   of snapshot as in [gtfs_add_railfares()]. It works out whether that is
+#'   peak or off-peak, and for which journeys. In Fares v2 it also leaves out
+#'   the timeframes, for journey planners that do not support them.
+#' * `rider` and `time`: in GTFS v1, which has room for one price.
+#'
+#' [tfl_fare_types()] lists the choices.
 #'
 #' **Assumptions**
 #'
@@ -218,7 +249,12 @@ tfl_rail_fare_settings <- function(
 #' * *Zone 1 boundary.* Stations in both Zone 1 and Zone 2 count as Zone 1 for
 #'   the rule that evening journeys into Zone 1 are off-peak.
 #' * *Using a bus as well* costs the bus fare in addition, as TfL charges.
-#' * *Caps, Travelcards, railcards and paper tickets are not modelled.*
+#' * *Going on by National Rail, Overground or Elizabeth line* is one journey
+#'   with one fare to TfL. The two sets of fares are not joined here, so a
+#'   journey planner would add them together and charge too much.
+#' * *Railcards* are assumed to give nothing off the journeys to and from
+#'   Heathrow that cost the peak fare all day.
+#' * *Caps and Travelcards are not modelled.*
 #'
 #' **Differences between the versions**
 #'
@@ -243,12 +279,18 @@ tfl_rail_fare_settings <- function(
 #'   [gtfs_add_tfl_fares()]. Default `1`.
 #' @param fares fare settings from [tfl_rail_fare_settings()].
 #' @param rider character, whose fare to use in GTFS v1: `"adult"` (default),
-#'   `"child"` (11-15) or `"half_fare"`.
+#'   `"child"` (11-15), `"half_fare"`, `"railcard"` or `"disabled_railcard"`.
+#'   Only adults and children have ticket prices.
 #' @param time character, which fare to use in GTFS v1: `"offpeak"` (default)
-#'   or `"peak"`.
+#'   or `"peak"`. Ignored if there is a `travel_date`.
+#' @param payment character, `"payg"` (default) for Oyster and contactless pay
+#'   as you go, or `"ticket"` for a paper single ticket.
+#' @param travel_date,travel_time optional date, and time as `"HH:MM"`, to give
+#'   only the fares that apply then. Use both or neither.
 #' @param bank_holidays dates that are off-peak all day, as a Date vector or a
 #'   data frame from [get_bank_holidays()]. The default downloads them. `NULL`
-#'   treats bank holidays as ordinary days. Fares v2 only.
+#'   treats bank holidays as ordinary days. Used in Fares v2 and with a
+#'   `travel_date`.
 #' @param stations,pairs data frames to use in place of [tfl_station_zones]
 #'   and [tfl_station_pairs].
 #' @param fare_agency character, the `agency_id` that owns the GTFS v1 fares,
@@ -265,23 +307,33 @@ tfl_rail_fare_settings <- function(
 #'
 #' # GTFS v1 has one price per journey, here the morning peak
 #' gtfs_v1 <- gtfs_add_tfl_rail_fares(gtfs, fares_version = 1, time = "peak")
+#'
+#' # the fares at one date and time
+#' gtfs_v1 <- gtfs_add_tfl_rail_fares(gtfs, travel_date = "2026-11-03",
+#'                                    travel_time = "17:30")
 #' }
 #' @md
 gtfs_add_tfl_rail_fares <- function(gtfs,
                                     fares_version = 1,
                                     fares = tfl_rail_fare_settings(),
-                                    rider = c("adult", "child", "half_fare"),
+                                    rider = c("adult", "child", "half_fare",
+                                              "railcard", "disabled_railcard"),
                                     time = c("offpeak", "peak"),
                                     bank_holidays = get_bank_holidays(),
                                     stations = NULL,
                                     pairs = NULL,
                                     fare_agency = "TFL",
-                                    silent = FALSE) {
+                                    silent = FALSE,
+                                    payment = c("payg", "ticket"),
+                                    travel_date = NULL,
+                                    travel_time = NULL) {
   checkmate::assert_subset(fares_version, c(1, 2), empty.ok = FALSE)
   checkmate::assert_class(fares, "tfl_rail_fare_settings")
   checkmate::assert_string(fare_agency, na.ok = TRUE, min.chars = 1)
   rider <- match.arg(rider)
   time <- match.arg(time)
+  payment <- match.arg(payment)
+  scenario <- tfl_check_scenario(gtfs, travel_date, travel_time)
   if (is.null(stations)) stations <- UK2GTFS::tfl_station_zones
   if (is.null(pairs)) pairs <- UK2GTFS::tfl_station_pairs
   checkmate::assert_data_frame(stations)
@@ -298,13 +350,25 @@ gtfs_add_tfl_rail_fares <- function(gtfs,
   }
   od <- tfl_rail_od(unique(found$stops$station_id), stations, pairs, fares)
 
+  # the price period of each journey, NULL if it depends on the time
+  period <- NULL
+  if (payment == "ticket") {
+    period <- rep("ticket", nrow(od))
+  } else if (!is.null(scenario)) {
+    now <- tfl_period_at(scenario, fares, bank_holidays)
+    period <- ifelse(od$always_peak | now == "peak" |
+                       (now == "evening" & !od$to_zone1), "peak", "offpeak")
+  }
+
   if (1 %in% fares_version) {
+    v1_period <- if (is.null(period)) ifelse(od$always_peak, "peak", time) else
+      period
     gtfs <- gtfs_add_tfl_rail_fares_v1(gtfs, found, od, stations, fares,
-                                       rider, time, fare_agency)
+                                       rider, v1_period, fare_agency)
   }
   if (2 %in% fares_version) {
     gtfs <- gtfs_add_tfl_rail_fares_v2(gtfs, found, od, stations, fares,
-                                       bank_holidays)
+                                       bank_holidays, period)
   }
   if (!silent) {
     message("Added Tube and DLR fares to ", length(found$route_id),
@@ -312,6 +376,72 @@ gtfs_add_tfl_rail_fares <- function(gtfs,
             " stations")
   }
   gtfs
+}
+
+
+#' Check the date and time of a TfL fares snapshot
+#' @return NULL, or a list of travel_date and travel_time ("HH:MM:SS")
+#' @noRd
+tfl_check_scenario <- function(gtfs, travel_date, travel_time) {
+  if (is.null(travel_date) != is.null(travel_time)) {
+    stop("Give both travel_date and travel_time, or neither", call. = FALSE)
+  }
+  if (is.null(travel_date)) return(NULL)
+  x <- railfares_check_scenario(travel_date, travel_time, NULL)
+  fares_check_travel_date(gtfs, x$travel_date)
+  list(travel_date = x$travel_date,
+       travel_time = sprintf("%02d:%02d:00", x$travel_time %/% 60L,
+                             x$travel_time %% 60L))
+}
+
+
+#' Bank holidays as a Date vector
+#' @param bank_holidays Date vector, data frame from get_bank_holidays() or NULL
+#' @noRd
+tfl_holidays <- function(bank_holidays) {
+  if (is.data.frame(bank_holidays)) {
+    if ("EnglandWales" %in% names(bank_holidays)) {
+      bank_holidays <- bank_holidays[bank_holidays$EnglandWales %in% TRUE, ]
+    }
+    bank_holidays <- bank_holidays$date
+  }
+  if (is.null(bank_holidays)) {
+    warning("No bank holidays given, so they are treated as ordinary days",
+            call. = FALSE)
+  }
+  sort(unique(tfl_as_date(bank_holidays)))
+}
+
+
+#' Dates from Date, "YYYYMMDD", "YYYY-MM-DD" or 20261225
+#' @noRd
+tfl_as_date <- function(x) {
+  if (inherits(x, "Date")) as.Date(x) else {
+    as.Date(gsub("-", "", as.character(x)), format = "%Y%m%d")
+  }
+}
+
+
+#' Is a day a Monday to Friday that is not a bank holiday?
+#' @noRd
+tfl_working_day <- function(date, bank_holidays) {
+  !as.POSIXlt(date)$wday %in% c(0, 6) && !date %in% tfl_holidays(bank_holidays)
+}
+
+
+#' Is a date and time in the Tube's peak?
+#' @return "peak" (in the morning), "evening" (peak) or "offpeak"
+#' @noRd
+tfl_period_at <- function(scenario, fares, bank_holidays) {
+  at <- scenario$travel_time
+  inside <- function(x) at >= x[1] && at < x[2]
+  period <- if (inside(fares$peak_morning)) "peak" else
+    if (inside(fares$peak_evening)) "evening" else "offpeak"
+  if (period != "offpeak" &&
+        !tfl_working_day(scenario$travel_date, bank_holidays)) {
+    period <- "offpeak"
+  }
+  period
 }
 
 
@@ -417,26 +547,33 @@ tfl_rail_od <- function(ids, stations, pairs, fares) {
 
 #' Price of each zone range for one passenger type
 #' @param fares tfl_rail_fare_settings
-#' @param rider adult, child, half_fare or free
-#' @param time peak or offpeak
+#' @param rider see tfl_riders()
+#' @param time peak, offpeak or ticket
 #' @return numeric, one per row of zone_fares
 #' @noRd
 tfl_rail_price <- function(fares, rider, time) {
   zf <- fares$zone_fares
+  adult <- zf[[paste0("adult_", time)]]
   switch(rider,
-         adult = zf[[paste0("adult_", time)]],
+         adult = adult,
          child = zf[[paste0("child_", time)]],
-         half_fare = zf[[paste0("adult_", time)]] * fares$half_fare,
-         free = rep(0, nrow(zf)))
+         half_fare = adult * fares$half_fare,
+         free = rep(0, nrow(zf)),
+         railcard = if (time == "peak") adult else adult * fares$railcard,
+         disabled_railcard = adult * fares$railcard)
 }
 
 
 #' Add Tube and DLR fares as GTFS v1 tables
 #' @noRd
 gtfs_add_tfl_rail_fares_v1 <- function(gtfs, found, od, stations, fares, rider,
-                                       time, fare_agency) {
-  if (rider == "half_fare" && is.null(fares$half_fare)) {
-    stop("The fare settings have no price for rider \"half_fare\"")
+                                       period, fare_agency) {
+  needs <- c(half_fare = "half_fare", railcard = "railcard",
+             disabled_railcard = "railcard")
+  if (rider %in% names(needs) &&
+        (is.null(fares[[needs[[rider]]]]) || "ticket" %in% period)) {
+    stop("The fare settings have no price for rider \"", rider, "\"",
+         if ("ticket" %in% period) " with a ticket", call. = FALSE)
   }
   for (tb in c("fare_attributes", "fare_rules")) {
     ids <- as.character(gtfs[[tb]]$fare_id)
@@ -460,16 +597,15 @@ gtfs_add_tfl_rail_fares_v1 <- function(gtfs, found, od, stations, fares, rider,
 
   gtfs <- tfl_add_agency(gtfs, fare_agency)
   zf <- fares$zone_fares
-  period <- ifelse(od$always_peak, "peak", time)
   rules <- data.table::data.table(
     fare_id = paste("tfl_rail", od$inner_zone, od$outer_zone, period,
                     sep = "_"),
     origin_id = od$from, destination_id = od$to)
 
-  attributes <- data.table::rbindlist(lapply(c("peak", "offpeak"), function(p) {
+  attributes <- data.table::rbindlist(lapply(unique(period), function(p) {
     data.table::data.table(
       fare_id = paste("tfl_rail", zf$inner_zone, zf$outer_zone, p, sep = "_"),
-      # to the penny, for half fares
+      # to the penny, for discounts
       price = round(tfl_rail_price(fares, rider, p), 2),
       currency_type = "GBP",
       payment_method = 1L,  # touched in before boarding
@@ -486,7 +622,7 @@ gtfs_add_tfl_rail_fares_v1 <- function(gtfs, found, od, stations, fares, rider,
 #' Add Tube and DLR fares as GTFS Fares v2 tables
 #' @noRd
 gtfs_add_tfl_rail_fares_v2 <- function(gtfs, found, od, stations, fares,
-                                       bank_holidays) {
+                                       bank_holidays, period) {
   network <- "tfl_rail"
   gtfs <- tfl_drop_route_network_id(gtfs)
 
@@ -526,37 +662,47 @@ gtfs_add_tfl_rail_fares_v2 <- function(gtfs, found, od, stations, fares,
     data.table::data.table(area_id = found$stops$station_id,
                            stop_id = found$stops$stop_id))
 
-  gtfs <- tfl_add_timeframes(gtfs, fares, bank_holidays)
-
-  # Peak and off-peak rows for every pair. A pair with one price all day gets
-  # both rows too, because blank and filled timeframes in one table do not mean
-  # "any time" to every reader
-  suffix <- ifelse(od$to_zone1, "_morning", "")
-  rules <- data.table::rbindlist(lapply(c("peak", "offpeak"), function(p) {
-    data.table::data.table(
-      leg_group_id = network,
-      network_id = network,
-      from_area_id = od$from,
-      to_area_id = od$to,
-      from_timeframe_group_id = paste0("tfl_", p, suffix),
-      fare_product_id = paste(
-        "tfl_rail", od$inner_zone, od$outer_zone,
-        ifelse(od$always_peak, "peak", p), sep = "_"))
-  }))
+  rule <- function(period) data.table::data.table(
+    leg_group_id = network,
+    network_id = network,
+    from_area_id = od$from,
+    to_area_id = od$to,
+    fare_product_id = paste("tfl_rail", od$inner_zone, od$outer_zone, period,
+                            sep = "_"))
+  if (is.null(period)) {
+    gtfs <- tfl_add_rail_timeframes(gtfs, fares, bank_holidays)
+    # Peak and off-peak rows for every pair. A pair with one price all day gets
+    # both rows too, because blank and filled timeframes in one table do not
+    # mean "any time" to every reader
+    periods <- c("peak", "offpeak")
+    rules <- data.table::rbindlist(lapply(periods, function(p) {
+      data.table::data.table(
+        rule(ifelse(od$always_peak, "peak", p)),
+        from_timeframe_group_id = paste0(
+          "tfl_", p, ifelse(od$to_zone1, "_morning", "")))
+    }))
+  } else {
+    periods <- unique(period)
+    rules <- rule(period)
+  }
   gtfs$fare_leg_rules <- rbind_fares(gtfs$fare_leg_rules, rules)
 
+  ticket <- identical(periods, "ticket")
   riders <- c("adult", if (fares$child) "child",
-              if (!is.null(fares$half_fare)) "half_fare",
-              if (fares$free) "free")
+              if (!is.null(fares$half_fare) && !ticket) "half_fare",
+              if (fares$free) "free",
+              if (!is.null(fares$railcard) && !ticket) {
+                c("railcard", "disabled_railcard")
+              })
   zf <- fares$zone_fares
   prices <- data.table::rbindlist(lapply(riders, function(r) {
-    data.table::rbindlist(lapply(c("peak", "offpeak"), function(p) {
+    data.table::rbindlist(lapply(periods, function(p) {
       data.table::data.table(
         fare_product_id = paste("tfl_rail", zf$inner_zone, zf$outer_zone, p,
                                 sep = "_"),
         fare_product_name = ifelse(
           zf$inner_zone == 0, "Travel within Heathrow",
-          paste0(if (p == "peak") "Peak" else "Off-peak",
+          paste0(switch(p, peak = "Peak", offpeak = "Off-peak", "Ticket,"),
                  ifelse(zf$inner_zone == zf$outer_zone,
                         paste(" single, Zone", zf$inner_zone),
                         paste0(" single, Zones ", zf$inner_zone, "-",
@@ -566,34 +712,44 @@ gtfs_add_tfl_rail_fares_v2 <- function(gtfs, found, od, stations, fares,
     }))
   }))
   prices <- prices[prices$fare_product_id %in% rules$fare_product_id, ]
-  gtfs <- tfl_add_products(gtfs, prices)
+  gtfs <- tfl_add_products(gtfs, prices, if (ticket) "ticket" else "payg")
   tfl_add_join_rules(gtfs, found, fares$interchange_metres, network)
 }
 
 
-#' Add the peak and off-peak timeframes, and the calendar services they need
+#' Add the Tube's peak and off-peak timeframes
 #' @noRd
-tfl_add_timeframes <- function(gtfs, fares, bank_holidays) {
-  if (is.data.frame(bank_holidays)) {
-    if ("EnglandWales" %in% names(bank_holidays)) {
-      bank_holidays <- bank_holidays[bank_holidays$EnglandWales %in% TRUE, ]
-    }
-    bank_holidays <- bank_holidays$date
-  }
-  if (is.null(bank_holidays)) {
-    warning("No bank holidays given, so they are treated as ordinary days and ",
-            "have peak fares", call. = FALSE)
-  }
-  as_date <- function(x) {
-    if (inherits(x, "Date")) as.Date(x) else {
-      as.Date(gsub("-", "", as.character(x)), format = "%Y%m%d")
-    }
-  }
-  used <- c(as_date(gtfs$calendar$start_date), as_date(gtfs$calendar$end_date),
-            as_date(gtfs$calendar_dates$date))
+tfl_add_rail_timeframes <- function(gtfs, fares, bank_holidays) {
+  am <- fares$peak_morning
+  pm <- fares$peak_evening
+  frames <- rbind(
+    c("tfl_peak", am),
+    c("tfl_peak", pm),
+    c("tfl_offpeak", "00:00:00", am[1]),
+    c("tfl_offpeak", am[2], pm[1]),
+    c("tfl_offpeak", pm[2], "24:00:00"),
+    # for evening journeys into Zone 1
+    c("tfl_peak_morning", am),
+    c("tfl_offpeak_morning", "00:00:00", am[1]),
+    c("tfl_offpeak_morning", am[2], "24:00:00"))
+  tfl_add_timeframes(gtfs, frames, c("tfl_offpeak", "tfl_offpeak_morning"),
+                     bank_holidays)
+}
+
+
+#' Add timeframes, and the calendar services they need
+#' @param gtfs GTFS object
+#' @param frames character matrix of group, start and end, on working days
+#' @param weekend groups that last all day at weekends and on bank holidays
+#' @param bank_holidays see tfl_holidays()
+#' @noRd
+tfl_add_timeframes <- function(gtfs, frames, weekend, bank_holidays) {
+  used <- c(tfl_as_date(gtfs$calendar$start_date),
+            tfl_as_date(gtfs$calendar$end_date),
+            tfl_as_date(gtfs$calendar_dates$date))
   first <- min(used, na.rm = TRUE)
   last <- max(used, na.rm = TRUE)
-  holidays <- sort(unique(as_date(bank_holidays)))
+  holidays <- tfl_holidays(bank_holidays)
   holidays <- holidays[holidays >= first & holidays <= last]
   # only Mondays to Fridays need moving to the weekend service
   holidays <- holidays[!as.POSIXlt(holidays)$wday %in% c(0, 6)]
@@ -628,26 +784,14 @@ tfl_add_timeframes <- function(gtfs, fares, bank_holidays) {
         exception_type = rep(2:1, each = length(holidays)))), fill = TRUE)
   }
 
-  am <- fares$peak_morning
-  pm <- fares$peak_evening
-  frames <- rbind(
-    c("tfl_peak", am),
-    c("tfl_peak", pm),
-    c("tfl_offpeak", "00:00:00", am[1]),
-    c("tfl_offpeak", am[2], pm[1]),
-    c("tfl_offpeak", pm[2], "24:00:00"),
-    # for evening journeys into Zone 1
-    c("tfl_peak_morning", am),
-    c("tfl_offpeak_morning", "00:00:00", am[1]),
-    c("tfl_offpeak_morning", am[2], "24:00:00"))
   # a window can be empty if the peak starts at midnight
   frames <- frames[frames[, 2] < frames[, 3], , drop = FALSE]
   gtfs$timeframes <- rbind_fares(gtfs$timeframes, data.table::data.table(
-    timeframe_group_id = c(frames[, 1], "tfl_offpeak", "tfl_offpeak_morning"),
-    start_time = c(frames[, 2], "00:00:00", "00:00:00"),
-    end_time = c(frames[, 3], "24:00:00", "24:00:00"),
+    timeframe_group_id = c(frames[, 1], weekend),
+    start_time = c(frames[, 2], rep("00:00:00", length(weekend))),
+    end_time = c(frames[, 3], rep("24:00:00", length(weekend))),
     service_id = c(rep("tfl_weekday", nrow(frames)),
-                   "tfl_weekend", "tfl_weekend")))
+                   rep("tfl_weekend", length(weekend)))))
   gtfs
 }
 

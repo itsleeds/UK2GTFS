@@ -182,7 +182,8 @@ test_that("settings change the result", {
   fpk <- "9400ZZLUFPK1"
   g <- add_rail(fares = tfl_rail_fare_settings(
     peak_morning = c("06:30:00", "10:00:00"), evening_to_zone1_offpeak = FALSE,
-    heathrow_always_peak = FALSE, half_fare = NULL, child = FALSE))
+    heathrow_always_peak = FALSE, half_fare = NULL, child = FALSE,
+    railcard = NULL))
   expect_equal(rail_fare(g, fpk, ksx, "2026-12-15", "09:45:00"), "3.60")
   expect_equal(rail_fare(g, fpk, ksx, "2026-12-15", "17:00:00"), "3.60")
   expect_equal(rail_fare(g, "9400ZZLUHR51", ksx, "2026-12-20", "12:00:00"),
@@ -213,6 +214,63 @@ test_that("a pair can be corrected", {
   expect_warning(add_rail(pairs = p[-which(p$station_a == "940GZZLUFPK" &
                                              p$station_b == "940GZZLUKSX"), ]),
                  "2 journeys")
+})
+
+test_that("railcards discount off-peak fares, and a disabled one peak too", {
+  g <- add_rail()
+  charge <- function(...) {
+    as.numeric(rail_fare(g, "9400ZZLUKSX1", "9400ZZLUFPK1", "2026-12-15", ...))
+  }
+  expect_equal(charge("12:00:00", "tfl_railcard"), 2.07)
+  expect_equal(charge("08:00:00", "tfl_railcard"), 3.60)
+  expect_equal(charge("08:00:00", "tfl_disabled_railcard"), 2.40)
+})
+
+test_that("a ticket or a date and time gives one fare for each journey", {
+  before <- rail_validate(rail_test_gtfs())
+  ksx <- "940GZZLUKSX"
+  fpk <- "940GZZLUFPK"
+  one <- function(from, to, ..., col = "adult") {
+    g <- add_rail(...)
+    expect_equal(rail_validate(g), before)
+    expect_null(g$timeframes)
+    expect_equal(nrow(g$calendar), 1)
+    r <- g$fare_leg_rules
+    r <- r[r$from_area_id == from & r$to_area_id == to, ]
+    expect_equal(nrow(r), 1)
+    p <- g$fare_products[g$fare_products$fare_product_id == r$fare_product_id &
+                           g$fare_products$rider_category_id == col, ]
+    # the same choice in v1
+    v1 <- add_rail(..., version = 1)
+    id <- v1$fare_rules$fare_id[v1$fare_rules$origin_id == from &
+                                  v1$fare_rules$destination_id == to]
+    if (col == "adult") {
+      expect_equal(v1$fare_attributes$price[v1$fare_attributes$fare_id == id],
+                   as.numeric(p$amount[1]))
+    }
+    p$amount[1]
+  }
+  at <- function(from, to, date, time) {
+    one(from, to, travel_date = date, travel_time = time)
+  }
+  expect_equal(at(ksx, fpk, "2026-12-15", "09:29"), "3.60")
+  expect_equal(at(ksx, fpk, "2026-12-15", "09:30"), "3.10")
+  expect_equal(at(ksx, fpk, "2026-12-15", "17:00"), "3.60")
+  expect_equal(at(fpk, ksx, "2026-12-15", "17:00"), "3.10")
+  expect_equal(at(ksx, fpk, "2026-12-28", "08:00"), "3.10")
+  expect_equal(at("940GZZLUHR5", ksx, "2026-12-20", "12:00"), "5.90")
+  expect_equal(one(ksx, fpk, payment = "ticket"), "7.00")
+  expect_equal(one(ksx, fpk, payment = "ticket", col = "tfl_child"), "3.50")
+
+  g <- add_rail(payment = "ticket")
+  expect_equal(g$fare_media$fare_media_type, 1L)
+  expect_setequal(g$rider_categories$rider_category_id,
+                  c("adult", "tfl_child", "tfl_free"))
+  expect_error(add_rail(version = 1, payment = "ticket", rider = "railcard"),
+               "no price")
+  expect_error(add_rail(travel_date = "2026-12-15"), "both")
+  expect_error(add_rail(travel_date = "2030-12-15", travel_time = "08:00"),
+               "outside the timetable")
 })
 
 test_that("v1 has a zone for each station and one price", {
@@ -248,7 +306,7 @@ test_that("bus and rail fares work together in either order, and repeat", {
     g <- both(rail_test_gtfs(), rail_first)
     expect_equal(rail_validate(g), rail_validate(rail_test_gtfs()))
     expect_setequal(g$route_networks$route_id, as.character(1:6))
-    expect_equal(nrow(g$rider_categories), 4)
+    expect_equal(nrow(g$rider_categories), 6)
     # nothing is lost or doubled the second time
     again <- both(g, rail_first)
     expect_equal(vapply(again[names(g)], nrow, 1L), vapply(g, nrow, 1L))

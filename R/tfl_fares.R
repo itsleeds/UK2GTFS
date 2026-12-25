@@ -311,11 +311,11 @@ tfl_london_share <- function(gtfs, route_ids) {
 #' **What is priced**
 #'
 #' TfL buses and trams only. For the Underground and Docklands Light Railway,
-#' use [gtfs_add_tfl_rail_fares()] as well. The cable car, river buses, coaches
-#' and other operators' buses charge different fares and are left without one,
-#' which GTFS defines as an unknown fare, not a free one. See
-#' [tfl_fare_routes()] for how routes are chosen and how to change
-#' the choice.
+#' use [gtfs_add_tfl_rail_fares()] as well, and for river buses, the cable car
+#' and the Woolwich Ferry use [gtfs_add_tfl_river_fares()]. Coaches and other
+#' operators' buses charge different fares and are left without one, which GTFS
+#' defines as an unknown fare, not a free one. See [tfl_fare_routes()] for how
+#' routes are chosen and how to change the choice.
 #'
 #' **How the Hopper fare is modelled**
 #'
@@ -537,8 +537,10 @@ gtfs_add_tfl_fares_v2 <- function(gtfs, ids, fares) {
 
   # 11-15 year olds are a category of their own because they pay on the Tube
   prices <- data.table::data.table(
-    rider = c("adult", "child", "half_fare", "free"),
-    price = c("adult", "free", "half_fare", "free"))
+    rider = c("adult", "child", "half_fare", "free", "railcard",
+              "disabled_railcard"),
+    # railcards give no discount on buses
+    price = c("adult", "free", "half_fare", "free", "adult", "adult"))
   prices <- prices[!vapply(fares[prices$price], is.null, NA), ]
   gtfs <- tfl_add_products(gtfs, data.table::data.table(
     fare_product_id = product,
@@ -629,35 +631,57 @@ tfl_drop_route_network_id <- function(gtfs) {
 }
 
 
+#' Passenger types of the TfL fares
+#' @return data.table of rider (as in the functions' arguments),
+#'   rider_category_id and rider_category_name
+#' @noRd
+tfl_riders <- function() {
+  data.table::data.table(
+    rider = c("adult", "child", "half_fare", "free", "railcard",
+              "disabled_railcard"),
+    rider_category_id = c("adult", "tfl_child", "tfl_half_fare", "tfl_free",
+                          "tfl_railcard", "tfl_disabled_railcard"),
+    rider_category_name = c(
+      "Adult",
+      "TfL child (11-15 Zip Oyster photocard)",
+      "TfL 50% discount (e.g. Jobcentre Plus or 18-25 Care Leaver)",
+      "TfL free travel (e.g. 5-10 Zip Oyster photocard)",
+      "Railcard on Oyster (16-25, 26-30, Senior, HM Forces or Veterans)",
+      "Disabled Persons Railcard on Oyster"))
+}
+
+
 #' Add Fares v2 products, with the passenger types and payment methods they use
 #'
 #' Shared by the bus and tram fares and the Tube and DLR fares, so that both
 #' use the same passenger types.
 #' @param gtfs GTFS object
 #' @param prices data.table of fare_product_id, fare_product_name, rider
-#'   (adult, child, half_fare or free) and amount
+#'   (see tfl_riders()) and amount
+#' @param payment "payg", or "ticket" or "online" for one kind of ticket
 #' @noRd
-tfl_add_products <- function(gtfs, prices) {
-  gtfs$fare_media <- tfl_add_new(gtfs$fare_media, data.table::data.table(
-    fare_media_id = c("oyster", "contactless"),
-    fare_media_name = c("Oyster card", "Contactless card or device"),
-    fare_media_type = c(2L, 3L)), "fare_media_id")
-
-  categories <- data.table::data.table(
-    rider = c("adult", "child", "half_fare", "free"),
-    rider_category_id = c("adult", "tfl_child", "tfl_half_fare", "tfl_free"),
-    rider_category_name = c(
-      "Adult",
-      "TfL child (11-15 Zip Oyster photocard)",
-      "TfL 50% discount (e.g. Jobcentre Plus or 18-25 Care Leaver)",
-      "TfL free travel (e.g. 5-10 Zip Oyster photocard)"))
-
-  # Discounted and free travel need a photocard, so only adults can use a
-  # contactless bank card
-  adult <- prices[prices$rider == "adult", ]
-  sold <- data.table::rbindlist(list(
-    data.table::data.table(prices, fare_media_id = "oyster"),
-    data.table::data.table(adult, fare_media_id = "contactless")))
+tfl_add_products <- function(gtfs, prices, payment = "payg") {
+  categories <- tfl_riders()
+  if (payment == "payg") {
+    # Discounted and free travel need a photocard or a railcard loaded on an
+    # Oyster card, so only adults can use a contactless bank card
+    adult <- prices[prices$rider == "adult", ]
+    sold <- data.table::rbindlist(list(
+      data.table::data.table(prices, fare_media_id = "oyster"),
+      data.table::data.table(adult, fare_media_id = "contactless")))
+  } else {
+    sold <- data.table::data.table(
+      prices, fare_media_id = if (payment == "online") "tfl_app" else
+        "tfl_ticket")
+  }
+  media <- data.table::data.table(
+    fare_media_id = c("oyster", "contactless", "tfl_ticket", "tfl_app"),
+    fare_media_name = c("Oyster card", "Contactless card or device",
+                        "Paper ticket", "Online or app ticket"),
+    fare_media_type = c(2L, 3L, 1L, 4L))
+  gtfs$fare_media <- tfl_add_new(
+    gtfs$fare_media, media[media$fare_media_id %in% sold$fare_media_id, ],
+    "fare_media_id")
   gtfs$fare_products <- rbind_fares(
     gtfs$fare_products,
     data.table::data.table(
@@ -673,7 +697,7 @@ tfl_add_products <- function(gtfs, prices) {
   # keep the TfL categories that a product still uses, and no others
   gtfs[["rider_categories"]] <- tfl_drop_rows(
     gtfs$rider_categories, "rider_category_id",
-    c("tfl_child", "tfl_half_fare", "tfl_free"))
+    setdiff(categories$rider_category_id, "adult"))
   categories <- categories[categories$rider_category_id %in%
                              gtfs$fare_products$rider_category_id,
                            c("rider_category_id", "rider_category_name")]

@@ -43,6 +43,9 @@
 #' @param fares_booking_date Date, optional: when the ticket is bought.
 #'   Includes Advance tickets bookable at that horizon, at their tier
 #'   prices. Requires `fares_travel_date`.
+#' @param fares_payment Character, "any" (default), "ticket" or "payg": whether
+#'   to convert tickets, pay as you go fares or both, see
+#'   [gtfs_add_railfares()].
 #' @return A gtfs object: a named list of data frames representing the tables
 #'   of a GTFS file (agency, stops, routes, trips, stop_times, calendar,
 #'   calendar_dates, and optionally transfers and fare tables)
@@ -106,7 +109,8 @@ atoc2gtfs <- function(path_in,
                       fares_ndf = TRUE,
                       fares_travel_date = NULL,
                       fares_travel_time = NULL,
-                      fares_booking_date = NULL) {
+                      fares_booking_date = NULL,
+                      fares_payment = c("any", "ticket", "payg")) {
   # Checkmates
   checkmate::assert_character(path_in, len = 1)
   checkmate::assert_file_exists(path_in)
@@ -115,6 +119,7 @@ atoc2gtfs <- function(path_in,
   checkmate::assert_logical(shapes)
   checkmate::assert_character(fares, len = 1, null.ok = TRUE)
   # validate the fares scenario now, before the (slow) timetable build
+  fares_payment <- match.arg(fares_payment)
   railfares_check_scenario(fares_travel_date, fares_travel_time,
                            fares_booking_date)
 
@@ -281,7 +286,8 @@ atoc2gtfs <- function(path_in,
       travel_date = fares_travel_date,
       travel_time = fares_travel_time,
       booking_date = fares_booking_date,
-      silent = silent
+      silent = silent,
+      payment = fares_payment
     )
   }
 

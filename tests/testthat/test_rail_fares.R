@@ -437,3 +437,65 @@ test_that("ticket selection arguments work", {
   )
   expect_null(out$fare_products)
 })
+
+
+test_that("pay as you go fares are recognised", {
+  payg <- c("PAYG PEAK INFO", "PAYG OFFPK INFO", "CPAY OffPK INFO",
+            "PAYG ANYTIME S", "PAYG PK DAY SGL", "PAYG Single")
+  other <- c("PAYG Cap Peak", "CPAY PEAK TEST", "PAYG INCOMPLETE",
+             "PAYG HERE-HERE", "OYSTER  PREPAY")
+  tickets <- c("ANYTIME DAY S", "OFF-PEAK S", "CAPITALCARD")
+  expect_true(all(railfares_payg_fare(payg)))
+  expect_false(any(railfares_payg_fare(c(other, tickets))))
+  expect_true(all(railfares_is_payg(c(payg, other))))
+  expect_false(any(railfares_is_payg(tickets)))
+  expect_equal(railfares_media(c("PAYG PEAK INFO", "CPAY PEAK INFO",
+                                 "PAYG ANYTIME S", "ANYTIME DAY S")),
+               c("both", "contactless", "contactless", "ticket"))
+})
+
+
+test_that("payment chooses between tickets and pay as you go", {
+  fares <- atoc_fares_read(fares_fixture(), date = as.Date("2026-08-03"))
+  # peak and off-peak pay as you go, with the feed's kind of restrictions
+  add <- function(tb, like, col, ...) {
+    new <- fares[[tb]][which(fares[[tb]][[col]] == like)[1], ]
+    for (n in names(list(...))) new[[n]] <- list(...)[[n]]
+    fares[[tb]] <<- rbind(fares[[tb]], new)
+  }
+  add("ticket_type", "SDS", "ticket_code", ticket_code = "PAP",
+      description = "PAYG PEAK INFO")
+  add("ticket_type", "SDS", "ticket_code", ticket_code = "POP",
+      description = "PAYG OFFPK INFO")
+  add("ticket_type", "SDS", "ticket_code", ticket_code = "CAP",
+      description = "PAYG Cap Peak")
+  add("fare", "OPS", "ticket_code", ticket_code = "PAP", fare = 230L,
+      restriction_code = "")
+  add("fare", "OPS", "ticket_code", ticket_code = "POP", fare = 220L)
+  add("fare", "OPS", "ticket_code", ticket_code = "CAP", fare = 100L,
+      restriction_code = "")
+
+  price <- function(...) {
+    g <- gtfs_add_railfares(gtfs_fixture(), fares, ...)
+    g$fare_attributes$price[g$fare_attributes$fare_id == "AST_CST"]
+  }
+  day <- as.Date("2026-08-03")
+  expect_equal(price(), 2.2)
+  expect_equal(price(payment = "ticket"), 7)
+  expect_equal(price(payment = "payg"), 2.2)
+  expect_equal(price(travel_date = day, travel_time = "08:00"), 2.3)
+  expect_equal(price(travel_date = day, travel_time = "12:00"), 2.2)
+  expect_equal(price(travel_date = day, travel_time = "08:00",
+                     payment = "ticket"), 10)
+
+  g <- gtfs_add_railfares(gtfs_fixture(), fares, fares_version = 2)
+  fp <- g$fare_products
+  media <- function(id) sort(fp$fare_media_id[fp$fare_product_id == id])
+  expect_equal(media("pap_adult_230"), c("contactless", "oyster"))
+  expect_equal(media("pap_child_115"), "oyster")
+  expect_equal(media("sds_adult_1000"), "ticket")
+  expect_equal(nrow(g$fare_media), 3)
+  g <- gtfs_add_railfares(gtfs_fixture(), fares, fares_version = 2,
+                          payment = "ticket")
+  expect_equal(g$fare_media$fare_media_id, "ticket")
+})

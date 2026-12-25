@@ -48,10 +48,11 @@ Traveline National Dataset.
 \strong{What is priced}
 
 TfL buses and trams only. For the Underground and Docklands Light Railway,
-use \code{\link[=gtfs_add_tfl_rail_fares]{gtfs_add_tfl_rail_fares()}} as well. The cable car, river buses, coaches
-and other operators' buses charge different fares and are left without one,
-which GTFS defines as an unknown fare, not a free one. See \code{\link[=tfl_fare_routes]{tfl_fare_routes()}} for how routes are chosen and how to change
-the choice.
+use \code{\link[=gtfs_add_tfl_rail_fares]{gtfs_add_tfl_rail_fares()}} as well, and for river buses, the cable car
+and the Woolwich Ferry use \code{\link[=gtfs_add_tfl_river_fares]{gtfs_add_tfl_river_fares()}}. Coaches and other
+operators' buses charge different fares and are left without one, which GTFS
+defines as an unknown fare, not a free one. See \code{\link[=tfl_fare_routes]{tfl_fare_routes()}} for how
+routes are chosen and how to change the choice.
 
 \strong{How the Hopper fare is modelled}
 
@@ -111,11 +112,16 @@ routes[!routes$tfl_fare, ]
 \seealso{
 Other TfL fares: 
 \code{\link{gtfs_add_tfl_rail_fares}()},
+\code{\link{gtfs_add_tfl_river_fares}()},
 \code{\link{tfl_bus_routes}},
 \code{\link{tfl_fare_routes}()},
 \code{\link{tfl_fare_settings}()},
+\code{\link{tfl_fare_types}()},
 \code{\link{tfl_operators}()},
+\code{\link{tfl_piers}()},
 \code{\link{tfl_rail_fare_settings}()},
+\code{\link{tfl_river_fare_settings}()},
+\code{\link{tfl_river_zone_fares}()},
 \code{\link{tfl_station_pairs}},
 \code{\link{tfl_station_zones}},
 \code{\link{tfl_zone_fares}()}

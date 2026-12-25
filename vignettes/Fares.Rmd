@@ -352,10 +352,10 @@ GTFS v1 has no passenger types, so it carries one price, chosen with `rider`.
 
 ### Which routes are priced
 
-Only TfL buses and trams. The Underground and Docklands Light Railway have a
-function of their own, described below. The cable car, river buses, coaches and
-other operators' buses are left without a fare, which GTFS defines as unknown,
-not free. TfL's buses are run by contractors, some of
+Only TfL buses and trams. The Underground and Docklands Light Railway, and the
+river buses and cable car, have functions of their own, described below.
+Coaches and other operators' buses are left without a fare, which GTFS defines
+as unknown, not free. TfL's buses are run by contractors, some of
 which also run their own buses at their own fares, so routes are chosen by
 operator, route number and how much of the route is in Greater London. Check
 the choice, and correct it if needed:
@@ -403,8 +403,27 @@ london_v1 <- gtfs_add_tfl_rail_fares(london_v1, fares_version = 1,
 ```
 
 The London Overground, Elizabeth line and National Rail are not in the TNDS
-London file, so they are not priced. The cable car and river buses have fares of
-their own and are not priced either.
+London file. Their pay as you go fares are in the National Rail fares feed, see
+the *Heavy Rail CIF to GTFS* vignette.
+
+### Choosing a fare type
+
+GTFS cannot hold every kind of fare at once, so choose when adding them.
+`tfl_fare_types()` lists the choices.
+
+```{r tfl-rail-types}
+# paper tickets, not pay as you go
+gtfs_add_tfl_rail_fares(london, fares_version = 2, payment = "ticket")
+
+# only the fares at one moment, with peak or off-peak worked out for each
+# journey. Also useful for journey planners that do not support timeframes
+gtfs_add_tfl_rail_fares(london, fares_version = 2,
+                        travel_date = "2026-11-03", travel_time = "17:30")
+
+# GTFS v1 has room for one passenger type
+gtfs_add_tfl_rail_fares(london, fares_version = 1, rider = "railcard",
+                        time = "offpeak")
+```
 
 ### Changing the presets
 
@@ -429,6 +448,7 @@ gtfs_add_tfl_rail_fares(
 |---|---|---|
 | `zone_fares` | `tfl_zone_fares()` | Adult and child (11-15) prices for each range of zones |
 | `half_fare` | 0.5 | Share of the adult fare paid with a 50% discount photocard |
+| `railcard` | 2/3 | Share of the off-peak fare paid with a railcard on Oyster |
 | `child`, `free` | `TRUE` | Whether to include these passengers. Fares v2 only |
 | `peak_morning` | 06:30 to 09:30 | Mondays to Fridays, not bank holidays |
 | `peak_evening` | 16:00 to 19:00 | Mondays to Fridays, not bank holidays |
@@ -451,4 +471,31 @@ gtfs_add_tfl_rail_fares(
   `interchange_metres` count.
 * **Changing trains needs `fare_leg_join_rules`** in Fares v2. This table is
   new, and a journey planner that ignores it will charge for every train.
-* **Caps, Travelcards, railcards and paper tickets are not included.**
+* **Changing to the Overground, Elizabeth line or National Rail** is one
+  journey with one fare to TfL. These functions price each part separately, so
+  the total is too high.
+* **Caps and Travelcards are not included.** GTFS cannot express them. A cap
+  limits what a day's journeys cost in total, so a single journey is normally
+  charged in full.
+
+## River buses, the cable car and the Woolwich Ferry
+
+These have prices of their own and are outside TfL's daily cap:
+
+```{r tfl-river}
+london_v2 <- gtfs_add_tfl_river_fares(london_v2, fares_version = 2)
+
+# tickets bought in the app
+gtfs_add_tfl_river_fares(london, payment = "online")
+
+# a cheaper cable car
+gtfs_add_tfl_river_fares(london,
+                         fares = tfl_river_fare_settings(cable_car = 5))
+```
+
+River buses charge by zone (West, Central and East), with a lower price for some
+short crossings. With pay as you go, their off-peak time is 06:35 to 09:27 on
+Mondays to Fridays, and every other time is peak. The prices were read from the
+[operator's site](https://www.thamesclippers.com/plan-your-journey/ticket-information)
+in December 2026. Returns, season tickets and discounts for Travelcard holders
+are not included.

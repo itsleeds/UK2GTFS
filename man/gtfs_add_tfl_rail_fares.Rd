@@ -8,13 +8,16 @@ gtfs_add_tfl_rail_fares(
   gtfs,
   fares_version = 1,
   fares = tfl_rail_fare_settings(),
-  rider = c("adult", "child", "half_fare"),
+  rider = c("adult", "child", "half_fare", "railcard", "disabled_railcard"),
   time = c("offpeak", "peak"),
   bank_holidays = get_bank_holidays(),
   stations = NULL,
   pairs = NULL,
   fare_agency = "TFL",
-  silent = FALSE
+  silent = FALSE,
+  payment = c("payg", "ticket"),
+  travel_date = NULL,
+  travel_time = NULL
 )
 }
 \arguments{
@@ -26,14 +29,16 @@ gtfs_add_tfl_rail_fares(
 \item{fares}{fare settings from \code{\link[=tfl_rail_fare_settings]{tfl_rail_fare_settings()}}.}
 
 \item{rider}{character, whose fare to use in GTFS v1: \code{"adult"} (default),
-\code{"child"} (11-15) or \code{"half_fare"}.}
+\code{"child"} (11-15), \code{"half_fare"}, \code{"railcard"} or \code{"disabled_railcard"}.
+Only adults and children have ticket prices.}
 
 \item{time}{character, which fare to use in GTFS v1: \code{"offpeak"} (default)
-or \code{"peak"}.}
+or \code{"peak"}. Ignored if there is a \code{travel_date}.}
 
 \item{bank_holidays}{dates that are off-peak all day, as a Date vector or a
 data frame from \code{\link[=get_bank_holidays]{get_bank_holidays()}}. The default downloads them. \code{NULL}
-treats bank holidays as ordinary days. Fares v2 only.}
+treats bank holidays as ordinary days. Used in Fares v2 and with a
+\code{travel_date}.}
 
 \item{stations, pairs}{data frames to use in place of \link{tfl_station_zones}
 and \link{tfl_station_pairs}.}
@@ -42,6 +47,12 @@ and \link{tfl_station_pairs}.}
 as in \code{\link[=gtfs_add_tfl_fares]{gtfs_add_tfl_fares()}}.}
 
 \item{silent}{logical, if \code{FALSE} (default) a message says what was priced.}
+
+\item{payment}{character, \code{"payg"} (default) for Oyster and contactless pay
+as you go, or \code{"ticket"} for a paper single ticket.}
+
+\item{travel_date, travel_time}{optional date, and time as \code{"HH:MM"}, to give
+only the fares that apply then. Use both or neither.}
 }
 \value{
 the GTFS object with fare tables added
@@ -56,11 +67,26 @@ trams.
 \details{
 \strong{What is priced}
 
-Every route whose stops are all Tube or DLR stations in \code{stations}. London
-Overground, the Elizabeth line and National Rail use the same or similar
-fares but are not in the TNDS London file and are not priced. Neither are
-the cable car and river buses, which have fares of their own, or the
-Woolwich Ferry, which is free.
+Every route whose stops are all Tube or DLR stations in \code{stations}. The
+London Overground, Elizabeth line and National Rail are not in the TNDS
+London file. \code{\link[=gtfs_add_railfares]{gtfs_add_railfares()}} prices them, pay as you go included, in
+a GTFS from \code{\link[=atoc2gtfs]{atoc2gtfs()}}. The river buses, cable car and Woolwich Ferry
+have a function of their own, \code{\link[=gtfs_add_tfl_river_fares]{gtfs_add_tfl_river_fares()}}.
+
+\strong{Choosing a fare type}
+
+GTFS cannot hold every fare at once, so some choices are made here, when the
+fares are added:
+\itemize{
+\item \code{payment}: pay as you go, or the dearer paper ticket.
+\item \code{travel_date} and \code{travel_time}: the fares for one moment, the same kind
+of snapshot as in \code{\link[=gtfs_add_railfares]{gtfs_add_railfares()}}. It works out whether that is
+peak or off-peak, and for which journeys. In Fares v2 it also leaves out
+the timeframes, for journey planners that do not support them.
+\item \code{rider} and \code{time}: in GTFS v1, which has room for one price.
+}
+
+\code{\link[=tfl_fare_types]{tfl_fare_types()}} lists the choices.
 
 \strong{Assumptions}
 \itemize{
@@ -79,7 +105,12 @@ other are assumed to be on it.
 \item \emph{Zone 1 boundary.} Stations in both Zone 1 and Zone 2 count as Zone 1 for
 the rule that evening journeys into Zone 1 are off-peak.
 \item \emph{Using a bus as well} costs the bus fare in addition, as TfL charges.
-\item \emph{Caps, Travelcards, railcards and paper tickets are not modelled.}
+\item \emph{Going on by National Rail, Overground or Elizabeth line} is one journey
+with one fare to TfL. The two sets of fares are not joined here, so a
+journey planner would add them together and charge too much.
+\item \emph{Railcards} are assumed to give nothing off the journeys to and from
+Heathrow that cost the peak fare all day.
+\item \emph{Caps and Travelcards are not modelled.}
 }
 
 \strong{Differences between the versions}
@@ -108,16 +139,25 @@ gtfs <- gtfs_add_tfl_rail_fares(gtfs, fares_version = 2)
 
 # GTFS v1 has one price per journey, here the morning peak
 gtfs_v1 <- gtfs_add_tfl_rail_fares(gtfs, fares_version = 1, time = "peak")
+
+# the fares at one date and time
+gtfs_v1 <- gtfs_add_tfl_rail_fares(gtfs, travel_date = "2026-11-03",
+                                   travel_time = "17:30")
 }
 }
 \seealso{
 Other TfL fares: 
 \code{\link{gtfs_add_tfl_fares}()},
+\code{\link{gtfs_add_tfl_river_fares}()},
 \code{\link{tfl_bus_routes}},
 \code{\link{tfl_fare_routes}()},
 \code{\link{tfl_fare_settings}()},
+\code{\link{tfl_fare_types}()},
 \code{\link{tfl_operators}()},
+\code{\link{tfl_piers}()},
 \code{\link{tfl_rail_fare_settings}()},
+\code{\link{tfl_river_fare_settings}()},
+\code{\link{tfl_river_zone_fares}()},
 \code{\link{tfl_station_pairs}},
 \code{\link{tfl_station_zones}},
 \code{\link{tfl_zone_fares}()}

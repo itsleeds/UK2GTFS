@@ -7,6 +7,7 @@
 tfl_rail_fare_settings(
   zone_fares = tfl_zone_fares(),
   half_fare = 0.5,
+  railcard = 2/3,
   child = TRUE,
   free = TRUE,
   peak_morning = c("06:30:00", "09:30:00"),
@@ -22,6 +23,12 @@ tfl_rail_fare_settings(
 \item{half_fare}{numeric, the share of the adult fare paid with a 50\%
 discount photocard, such as 16+ Zip Oyster, Jobcentre Plus Travel Discount
 or 18-25 Care Leaver. Default 0.5. \code{NULL} leaves this category out.}
+
+\item{railcard}{numeric, the share of the adult off-peak fare paid with a
+16-25, 26-30, Senior, HM Forces or Veterans Railcard loaded on an Oyster
+card, and of any adult fare paid with a Disabled Persons Railcard. Default
+2/3, worked out to the penny; TfL's own rounding may differ slightly.
+\code{NULL} leaves these categories out.}
 
 \item{child, free}{logical, whether Fares v2 includes children aged 11-15,
 who pay the child prices in \code{zone_fares}, and people who travel free, such
@@ -51,9 +58,8 @@ Preset prices and rules for London Underground and Docklands Light Railway
 fares, for use with \code{\link[=gtfs_add_tfl_rail_fares]{gtfs_add_tfl_rail_fares()}}. Every value can be changed.
 }
 \details{
-Daily and weekly caps, Travelcards, paper tickets (a flat GBP 7.00
-in most zones) and railcard discounts are not settings. GTFS cannot
-express a cap, and railcards only discount off-peak fares.
+Daily and weekly caps and Travelcards are not settings, because
+GTFS cannot express them.
 }
 \examples{
 tfl_rail_fare_settings()
@@ -64,10 +70,15 @@ tfl_rail_fare_settings(peak_morning = c("06:30:00", "10:00:00"))
 Other TfL fares: 
 \code{\link{gtfs_add_tfl_fares}()},
 \code{\link{gtfs_add_tfl_rail_fares}()},
+\code{\link{gtfs_add_tfl_river_fares}()},
 \code{\link{tfl_bus_routes}},
 \code{\link{tfl_fare_routes}()},
 \code{\link{tfl_fare_settings}()},
+\code{\link{tfl_fare_types}()},
 \code{\link{tfl_operators}()},
+\code{\link{tfl_piers}()},
+\code{\link{tfl_river_fare_settings}()},
+\code{\link{tfl_river_zone_fares}()},
 \code{\link{tfl_station_pairs}},
 \code{\link{tfl_station_zones}},
 \code{\link{tfl_zone_fares}()}

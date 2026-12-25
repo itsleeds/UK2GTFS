@@ -9,8 +9,9 @@ tfl_zone_fares()
 \value{
 a data frame with one row for each range of zones: \code{inner_zone} and
 \code{outer_zone}, the lowest and highest zone travelled in, and the prices in
-GBP \code{adult_peak}, \code{adult_offpeak}, \code{child_peak} and \code{child_offpeak}. The
-row for zone 0 is free travel between the Heathrow stations.
+GBP \code{adult_peak}, \code{adult_offpeak}, \code{child_peak}, \code{child_offpeak}, and for
+paper tickets \code{adult_ticket} and \code{child_ticket}. The row for zone 0 is
+free travel between the Heathrow stations.
 }
 \description{
 The preset prices used by \code{\link[=tfl_rail_fare_settings]{tfl_rail_fare_settings()}}. Edit the table and
@@ -22,7 +23,8 @@ the three off-peak fares corrected from 5 July 2026 by Mayoral Decision
 3517. They were read on 25 December 2026 and agree with
 \url{https://tfl.gov.uk/how-to-pay/check-travel-costs/tube-and-rail-fares}.
 The package does not check for later changes. The child fares are the Zip
-Oyster 11-15 fares from the same decision.
+Oyster 11-15 fares, and the ticket prices the adult and child cash single
+fares, from the same decision.
 }
 \examples{
 fares <- tfl_zone_fares()
@@ -35,11 +37,16 @@ tfl_rail_fare_settings(zone_fares = fares)
 Other TfL fares: 
 \code{\link{gtfs_add_tfl_fares}()},
 \code{\link{gtfs_add_tfl_rail_fares}()},
+\code{\link{gtfs_add_tfl_river_fares}()},
 \code{\link{tfl_bus_routes}},
 \code{\link{tfl_fare_routes}()},
 \code{\link{tfl_fare_settings}()},
+\code{\link{tfl_fare_types}()},
 \code{\link{tfl_operators}()},
+\code{\link{tfl_piers}()},
 \code{\link{tfl_rail_fare_settings}()},
+\code{\link{tfl_river_fare_settings}()},
+\code{\link{tfl_river_zone_fares}()},
 \code{\link{tfl_station_pairs}},
 \code{\link{tfl_station_zones}}
 }
