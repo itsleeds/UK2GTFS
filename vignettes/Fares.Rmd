@@ -306,3 +306,81 @@ national fares archive against a regional GTFS does not flood the log.
 
 `transxchange2gtfs()` has its own `ncores` argument for building the timetable
 feed in parallel.
+
+## Transport for London bus and tram fares
+
+Transport for London (TfL) buses are not in the BODS fares archive, and TfL
+does not publish a fares feed. Its bus and tram fares are simple enough not to
+need one: every journey costs the same, and the **Hopper fare** makes further
+bus and tram journeys free for an hour. UK2GTFS therefore has the prices and
+rules built in as presets.
+
+```{r tfl}
+# The London file of the Traveline National Dataset
+london <- transxchange2gtfs("L.zip", ncores = 2)
+
+london_v1 <- gtfs_add_tfl_fares(london, fares_version = 1)
+london_v2 <- gtfs_add_tfl_fares(london, fares_version = 2)
+gtfs_write(london_v2, "output", name = "london_with_fares_v2")
+```
+
+### Changing the presets
+
+The presets are the fares from 1 November 2026. The package does not check for
+later changes, so compare them with
+[TfL's fares page](https://tfl.gov.uk/how-to-pay/check-travel-costs/bus-and-tram-fares).
+
+```{r tfl-settings}
+gtfs_add_tfl_fares(
+  london,
+  fares_version = 2,
+  fares = tfl_fare_settings(adult = 1.95, half_fare = 0.95,
+                            hopper_minutes = 50)
+)
+```
+
+| Setting | Preset | Notes |
+|---|---|---|
+| `adult` | £1.85 | |
+| `half_fare` | £0.90 | 50% discount photocards. Set to `NULL` to leave out |
+| `free` | £0 | e.g. children with a Zip photocard. Set to `NULL` to leave out |
+| `hopper_minutes` | 60 | `NULL` turns the Hopper fare off |
+| `hopper_transfers` | unlimited | GTFS v1 can only express 0, 1, 2 or unlimited |
+| `hopper_measure` | `"boarding"` | `"arrival"` is stricter. Fares v2 only |
+
+GTFS v1 has no passenger types, so it carries one price, chosen with `rider`.
+
+### Which routes are priced
+
+Only TfL buses and trams. The Underground, Docklands Light Railway, cable car,
+river buses, coaches and other operators' buses are left without a fare, which
+GTFS defines as unknown, not free. TfL's buses are run by contractors, some of
+which also run their own buses at their own fares, so routes are chosen by
+operator, route number and how much of the route is in Greater London. Check
+the choice, and correct it if needed:
+
+```{r tfl-routes}
+routes <- tfl_fare_routes(london)
+routes[!routes$tfl_fare, ]
+
+gtfs_add_tfl_fares(london, include = "123", exclude = c("456", "789"))
+```
+
+### How the Hopper fare is simplified
+
+* **Times are timetabled, not actual.** Whether a change is in time is judged
+  from scheduled departures, so late buses are ignored. Changes close to the
+  limit are the uncertain ones. Try different values of `hopper_minutes` to see
+  how much they matter.
+* **The hour starts when the first bus leaves its stop**, standing in for
+  touching in. In Fares v2 the last bus must leave within the limit. GTFS v1
+  does not say how the time is measured, so journey planners may differ.
+* **A Tube or train journey between two buses ends the Hopper fare in Fares
+  v2**, although TfL allows it, because transfer rules only join consecutive
+  legs. This cannot be adjusted. In v1 it depends on the journey planner.
+* **Daily and weekly caps and season tickets are not included.** GTFS cannot
+  express them, so a day of many journeys can cost more than TfL would charge.
+
+In GTFS v1 the fare belongs to an added "Transport for London" agency, because
+the Hopper fare works across operators. If a journey planner then finds no
+fare, set `fare_agency = NA`.

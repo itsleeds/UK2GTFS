@@ -786,7 +786,7 @@ gtfs_validate_internal <- function(gtfs, good_news = FALSE) {
     }
   }
   check_currency("fare_products", "currency")
-  check_enum("fare_media", "fare_media_type", c(0:2, 4), allow_na = FALSE)
+  check_enum("fare_media", "fare_media_type", 0:4, allow_na = FALSE)
   if (has_col("rider_categories", "is_default_fare_category") &&
       has_rows("rider_categories")) {
     n_default <- sum(

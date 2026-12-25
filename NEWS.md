@@ -1,3 +1,17 @@
+# UK2GTFS (development version)
+
+* New `gtfs_add_tfl_fares()` adds Transport for London's flat bus and tram fare
+  and the Hopper fare to a GTFS object, such as the TNDS London file converted
+  with `transxchange2gtfs()`, as GTFS v1 fares, GTFS Fares v2 or both. TfL has
+  no fares feed, so the prices, Hopper period and operators are presets that
+  can be changed with `tfl_fare_settings()` and `tfl_operators()`.
+  `tfl_fare_routes()` reports which routes are priced and why the others are
+  not. The Underground, DLR, cable car, river buses, coaches and other
+  operators' buses are not priced. See the *Adding Fares* vignette for how the
+  Hopper fare is simplified.
+* `gtfs_validate_internal()` accepts `fare_media_type = 3` (contactless bank
+  cards), which GTFS Fares v2 allows.
+
 # UK2GTFS 0.4.2
 
 ## CRAN preparation & modernisation

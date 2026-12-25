@@ -32,3 +32,15 @@
 #'
 #' @format A data frame with 4 columns
 "historic_bank_holidays"
+
+#' Transport for London bus and tram routes
+#'
+#' The numbers of the bus and tram routes run for Transport for London, taken
+#' from the TfL Unified API (<https://api.tfl.gov.uk/Line/Mode/bus,tram>) on
+#' 25 December 2026. Used by [tfl_fare_routes()] to tell the TfL routes of an
+#' operator from its other routes. Powered by TfL Open Data.
+#'
+#' @format A data frame with 674 rows and one column, `route`
+#' @family TfL fares
+#' @md
+"tfl_bus_routes"
