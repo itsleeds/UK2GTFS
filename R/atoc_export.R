@@ -89,62 +89,82 @@ station2stops <- function(station, TI) {
 station2transfers <- function(station, flf) {
 
   ### SECTION 4: ############################################################
-  # make make the transfers.txt
+  # make the transfers.txt
+  st <- as.data.frame(station[, c("TIPLOC Code", "CRS Code", "Minimum Change Time")])
+  st$geometry <- NULL
+  st$`TIPLOC Code` <- trimws(as.character(st$`TIPLOC Code`))
+  st$`CRS Code` <- trimws(as.character(st$`CRS Code`))
+  st <- st[!is.na(st$`TIPLOC Code`) & nzchar(st$`TIPLOC Code`), , drop = FALSE]
+
   # transfer between stations are in the FLF file
-  transfers1 <- flf[, c("from", "to", "time")]
-  transfers1$time <- as.integer(transfers1$time * 60)
-  transfers1$transfer_type <- 2
-
-  # transfer within stations are in the stations file
-  transfers2 <- station[, c("TIPLOC Code", "CRS Code", "Minimum Change Time")]
-  transfers2 <- as.data.frame(transfers2)
-  transfers2$geometry <- NULL
-
-  transfers3 <- transfers2[, c("TIPLOC Code", "CRS Code")]
-  names(transfers3) <- c("from_stop_id", "CRS Code")
-  transfers1 <- dplyr::left_join(transfers1, transfers3,
-    by = c("from" = "CRS Code"),
-    relationship = "many-to-many"
+  transfers1 <- data.frame(
+    from = trimws(as.character(flf$from)),
+    to = trimws(as.character(flf$to)),
+    min_transfer_time = suppressWarnings(as.integer(round(as.numeric(flf$time) * 60))),
+    transfer_type = rep(2L, nrow(flf)),
+    stringsAsFactors = FALSE
   )
-  names(transfers3) <- c("to_stop_id", "CRS Code")
-  transfers1 <- dplyr::left_join(transfers1, transfers3,
-    by = c("to" = "CRS Code"),
-    relationship = "many-to-many"
+  transfers1 <- transfers1[
+    !is.na(transfers1$from) & nzchar(transfers1$from) &
+      !is.na(transfers1$to) & nzchar(transfers1$to) &
+      !is.na(transfers1$min_transfer_time) & transfers1$min_transfer_time >= 0L,
+    , drop = FALSE
+  ]
+
+  crs_lookup <- st[
+    !is.na(st$`CRS Code`) & nzchar(st$`CRS Code`),
+    c("TIPLOC Code", "CRS Code"),
+    drop = FALSE
+  ]
+  from_lookup <- crs_lookup
+  names(from_lookup) <- c("from_stop_id", "from")
+  transfers1 <- dplyr::left_join(
+    transfers1, from_lookup,
+    by = "from",
+    relationship = "many-to-many",
+    na_matches = "never"
+  )
+  to_lookup <- crs_lookup
+  names(to_lookup) <- c("to_stop_id", "to")
+  transfers1 <- dplyr::left_join(
+    transfers1, to_lookup,
+    by = "to",
+    relationship = "many-to-many",
+    na_matches = "never"
   )
   transfers1 <- transfers1[, c(
     "from_stop_id", "to_stop_id",
-    "transfer_type", "time"
-  )]
-  names(transfers1) <- c(
-    "from_stop_id", "to_stop_id",
     "transfer_type", "min_transfer_time"
-  )
+  ), drop = FALSE]
 
-  transfers2$min_transfer_time <- as.integer(transfers2$`Minimum Change Time`) * 60
-  transfers2$to_stop_id <- transfers2$`TIPLOC Code`
-  transfers2$transfer_type <- 2
-  names(transfers2) <- c(
-    "from_stop_id", "CRS Code", "Minimum Change Time",
-    "min_transfer_time", "to_stop_id", "transfer_type"
+  # transfer within stations are in the stations file
+  transfers2 <- data.frame(
+    from_stop_id = st$`TIPLOC Code`,
+    to_stop_id = st$`TIPLOC Code`,
+    transfer_type = rep(2L, nrow(st)),
+    min_transfer_time = suppressWarnings(as.integer(trimws(as.character(st$`Minimum Change Time`)))) * 60L,
+    stringsAsFactors = FALSE
   )
-  transfers2 <- transfers2[, c(
-    "from_stop_id", "to_stop_id", "transfer_type",
-    "min_transfer_time"
-  )]
 
   transfers <- rbind(transfers1, transfers2)
 
   # The FLF file references stations by CRS code; if a CRS code has no matching
   # station in the MSN file the join above leaves from_stop_id/to_stop_id as NA.
-  # These are required fields in transfers.txt, so writing them out produces an
-  # invalid GTFS feed (and causes routing engines such as R5 to reject the feed).
-  # Drop any transfer that is missing an endpoint, and remove duplicate rows
-  # that the many-to-many joins can introduce.
-  transfers <- transfers[!is.na(transfers$from_stop_id) &
-                           !is.na(transfers$to_stop_id), ]
-  transfers <- transfers[!duplicated(transfers[, c("from_stop_id", "to_stop_id")]), ]
+  # Required fields (from_stop_id, to_stop_id, and min_transfer_time when
+  # transfer_type == 2) must be non-missing, non-empty, and non-negative,
+  # otherwise routing engines such as R5 or GTFS validators reject the feed.
+  transfers <- transfers[
+    !is.na(transfers$from_stop_id) & nzchar(transfers$from_stop_id) &
+      !is.na(transfers$to_stop_id) & nzchar(transfers$to_stop_id) &
+      !is.na(transfers$transfer_type) &
+      !is.na(transfers$min_transfer_time) & transfers$min_transfer_time >= 0L,
+    , drop = FALSE
+  ]
+  transfers <- transfers[!duplicated(transfers[, c("from_stop_id", "to_stop_id")]), , drop = FALSE]
 
   # transfer_type and min_transfer_time are integer fields in the GTFS spec
+  transfers$from_stop_id <- as.character(transfers$from_stop_id)
+  transfers$to_stop_id <- as.character(transfers$to_stop_id)
   transfers$transfer_type <- as.integer(transfers$transfer_type)
   transfers$min_transfer_time <- as.integer(transfers$min_transfer_time)
   rownames(transfers) <- NULL
