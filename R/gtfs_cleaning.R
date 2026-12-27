@@ -34,8 +34,16 @@ gtfs_split_ids <- function(gtfs, trip_ids) {
   calendar_dates_true <- calendar_dates[calendar_dates$service_id %in% trips_true$service_id, ]
   calendar_dates_false <- calendar_dates[calendar_dates$service_id %in% trips_false$service_id, ]
 
-  stops_true <- stops[stops$stop_id %in% stop_times_true$stop_id, ]
-  stops_false <- stops[stops$stop_id %in% stop_times_false$stop_id, ]
+  used_true <- unique(stop_times_true$stop_id)
+  used_false <- unique(stop_times_false$stop_id)
+  if ("parent_station" %in% names(stops)) {
+    pt <- stops$parent_station[stops$stop_id %in% used_true]
+    used_true <- unique(c(used_true, pt[!is.na(pt) & nzchar(pt)]))
+    pf <- stops$parent_station[stops$stop_id %in% used_false]
+    used_false <- unique(c(used_false, pf[!is.na(pf) & nzchar(pf)]))
+  }
+  stops_true <- stops[stops$stop_id %in% used_true, ]
+  stops_false <- stops[stops$stop_id %in% used_false, ]
 
   agency_true <- agency[agency$agency_id %in% routes_true$agency_id, ]
   agency_false <- agency[agency$agency_id %in% routes_false$agency_id, ]
@@ -45,6 +53,16 @@ gtfs_split_ids <- function(gtfs, trip_ids) {
 
   names(gtfs_true) <- c("agency", "stops", "routes", "trips", "stop_times", "calendar", "calendar_dates")
   names(gtfs_false) <- c("agency", "stops", "routes", "trips", "stop_times", "calendar", "calendar_dates")
+
+  extra_tables <- setdiff(names(gtfs), names(gtfs_true))
+  if (length(extra_tables) > 0) {
+    for (tb in extra_tables) {
+      gtfs_true[[tb]] <- gtfs[[tb]]
+      gtfs_false[[tb]] <- gtfs[[tb]]
+    }
+    gtfs_true <- gtfs_prune_orphans(gtfs_true)
+    gtfs_false <- gtfs_prune_orphans(gtfs_false)
+  }
 
   result <- list(gtfs_true, gtfs_false)
   names(result) <- c("true", "false")
@@ -224,8 +242,11 @@ PUBLIC_SERVICE_CATEGORY = c("OL", "OU", "OO", "OW", "XC", "XD", "XI",
 #' @export
 gtfs_clean <- function(gtfs, public_only =  FALSE) {
   n_trips_in <- if (is.null(gtfs$trips)) 0L else nrow(gtfs$trips)
-  # 0 Remove stops with no coordinates
+  # 0 Remove stops with no coordinates (preserving generic nodes/boarding areas)
   located <- !is.na(gtfs$stops$stop_lon) & !is.na(gtfs$stops$stop_lat)
+  if ("location_type" %in% names(gtfs$stops)) {
+    located <- located | (gtfs$stops$location_type %in% c(3L, 4L))
+  }
   n_unlocated <- sum(!located)
   gtfs$stops <- gtfs$stops[located, ]
 
@@ -246,13 +267,35 @@ gtfs_clean <- function(gtfs, public_only =  FALSE) {
   gtfs$trips <- gtfs$trips[!(gtfs$trips$trip_id %in% stop_count[N < 2]$trip_id), ]
   gtfs$stop_times <- gtfs$stop_times[gtfs$stop_times$trip_id %in% gtfs$trips$trip_id, ]
 
-  # 3 Remove stops that are never used
-  gtfs$stops <- gtfs$stops[gtfs$stops$stop_id %in% unique(gtfs$stop_times$stop_id), ]
+  # 3 Remove stops that are never used (preserving parent stations of used
+  # stops and pathway-connected station nodes/entrances)
+  used_stops <- unique(gtfs$stop_times$stop_id)
+  if (!is.null(gtfs$pathways) && nrow(gtfs$pathways) > 0) {
+    pw <- gtfs$pathways
+    repeat {
+      linked <- pw$from_stop_id %in% used_stops | pw$to_stop_id %in% used_stops
+      more <- unique(c(pw$from_stop_id[linked], pw$to_stop_id[linked]))
+      more <- setdiff(more, used_stops)
+      if (length(more) == 0) break
+      used_stops <- c(used_stops, more)
+    }
+  }
+  if ("parent_station" %in% names(gtfs$stops)) {
+    parents <- gtfs$stops$parent_station[gtfs$stops$stop_id %in% used_stops]
+    used_stops <- unique(c(used_stops, parents[!is.na(parents) & nzchar(parents)]))
+  }
+  gtfs$stops <- gtfs$stops[gtfs$stops$stop_id %in% used_stops, ]
 
   # 4 Replace "" agency_id with dummy name
-  gtfs$agency$agency_id[gtfs$agency$agency_id == ""] <- "MISSINGAGENCY"
-  gtfs$routes$agency_id[gtfs$routes$agency_id == ""] <- "MISSINGAGENCY"
-  gtfs$agency$agency_name[gtfs$agency$agency_name == ""] <- "MISSINGAGENCY"
+  if ("agency_id" %in% names(gtfs$agency)) {
+    gtfs$agency$agency_id[gtfs$agency$agency_id == ""] <- "MISSINGAGENCY"
+  }
+  if ("agency_id" %in% names(gtfs$routes)) {
+    gtfs$routes$agency_id[gtfs$routes$agency_id == ""] <- "MISSINGAGENCY"
+  }
+  if ("agency_name" %in% names(gtfs$agency)) {
+    gtfs$agency$agency_name[gtfs$agency$agency_name == ""] <- "MISSINGAGENCY"
+  }
 
   # 5 remove calls, trips and routes that have an empty route_type (non public services)
   # in addition to all the previous filtering - ECS moves were still making it into the output GTFS file, this removes them

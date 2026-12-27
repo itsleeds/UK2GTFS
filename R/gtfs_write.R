@@ -23,13 +23,17 @@ gtfs_write <- function(gtfs,
 
   if (stripComma) {
     for (i in seq_len(length(gtfs))) {
-      gtfs[[i]] <- stripCommas(gtfs[[i]])
+      if (!is.null(gtfs[[i]])) {
+        gtfs[[i]] <- stripCommas(gtfs[[i]])
+      }
     }
   }
 
   if (stripTab) {
     for (i in seq_len(length(gtfs))) {
-      gtfs[[i]] <- stripTabs(gtfs[[i]], stripNewline)
+      if (!is.null(gtfs[[i]])) {
+        gtfs[[i]] <- stripTabs(gtfs[[i]], stripNewline)
+      }
     }
   }
  
@@ -41,20 +45,22 @@ gtfs_write <- function(gtfs,
   for ( tableName in names(gtfs) )
   {
     table <- gtfs[[tableName]]
+    if (is.null(table) || nrow(table) == 0) {
+      next
+    }
 
     # formatAttributesToGtfsSchema() uses data.table syntax, so plain
     # data.frames (e.g. tables manipulated with base R after gtfs_read)
-    # must be converted first
-    if (!is.null(table) && !data.table::is.data.table(table)) {
-      table <- data.table::as.data.table(table)
+    # must be converted first; copy existing data.tables so formatting
+    # does not mutate the caller's tables in place.
+    table <- if (data.table::is.data.table(table)) {
+      data.table::copy(table)
+    } else {
+      data.table::as.data.table(table)
     }
 
     table <- formatAttributesToGtfsSchema( table )
-
-    if ( !is.null(table) & nrow(table) > 0 )
-    {
-      data.table::fwrite(table, file.path(tmp_gtfs, paste0(tableName, ".txt")), row.names = FALSE, quote = quote)
-    }
+    data.table::fwrite(table, file.path(tmp_gtfs, paste0(tableName, ".txt")), row.names = FALSE, quote = quote)
   }
 
   # Build the archive under a temporary name and move it into place, so the
@@ -178,9 +184,17 @@ formatAttributesToGtfsSchema <- function(dt)
 
     if (length(dateColumnsToFormat) > 0)
     {
-      dt[, (dateColumnsToFormat) := lapply(.SD,
-                     function(d){ as.integer(sprintf("%04d%02d%02d", lubridate::year(d), lubridate::month(d), lubridate::mday(d))) } ),
-         .SDcols = dateColumnsToFormat]
+      dt[, (dateColumnsToFormat) := lapply(.SD, function(d) {
+        out <- rep(NA_integer_, length(d))
+        ok <- !is.na(d)
+        if (any(ok)) {
+          out[ok] <- as.integer(sprintf("%04d%02d%02d",
+                                        lubridate::year(d[ok]),
+                                        lubridate::month(d[ok]),
+                                        lubridate::mday(d[ok])))
+        }
+        out
+      }), .SDcols = dateColumnsToFormat]
       #performance, sprintf runs 6x faster than as.character() (which calls format()), followed by gsub()
       #coercing back to int prevents value being quoted in output file
     }

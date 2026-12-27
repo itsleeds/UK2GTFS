@@ -45,6 +45,8 @@ gtfs_split <- function(gtfs, n_split = 2) {
 
   res <- list()
 
+  extra_tables <- setdiff(names(gtfs), c("agency", "routes", "trips", "calendar", "calendar_dates", "stop_times", "stops"))
+
   for (i in seq_len(n_split)) {
     res[[i]] <- list()
     res[[i]]$agency <- agency[[i]]
@@ -53,7 +55,18 @@ gtfs_split <- function(gtfs, n_split = 2) {
     res[[i]]$calendar <- calendar[calendar$service_id %in% unique(res[[i]]$trips$service_id), ]
     res[[i]]$calendar_dates <- calendar_dates[calendar_dates$service_id %in% unique(res[[i]]$trips$service_id), ]
     res[[i]]$stop_times <- stop_times[stop_times$trip_id %in% unique(res[[i]]$trips$trip_id), ]
-    res[[i]]$stops <- stops[stops$stop_id %in% unique(res[[i]]$stop_times$stop_id), ]
+    used_stops <- unique(res[[i]]$stop_times$stop_id)
+    if ("parent_station" %in% names(stops)) {
+      parents <- stops$parent_station[stops$stop_id %in% used_stops]
+      used_stops <- unique(c(used_stops, parents[!is.na(parents) & nzchar(parents)]))
+    }
+    res[[i]]$stops <- stops[stops$stop_id %in% used_stops, ]
+    if (length(extra_tables) > 0) {
+      for (tb in extra_tables) {
+        res[[i]][[tb]] <- gtfs[[tb]]
+      }
+      res[[i]] <- gtfs_prune_orphans(res[[i]])
+    }
   }
 
   return(res)

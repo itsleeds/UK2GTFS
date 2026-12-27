@@ -12,10 +12,11 @@
 #' @details Checks performed include:
 #'
 #' * presence of the required tables and required columns of every table,
-#'   including shapes, frequencies, transfers, pathways, levels, feed_info and
-#'   the GTFS v1 (fare_attributes/fare_rules) and Fares v2 (areas, stop_areas,
-#'   networks, route_networks, rider_categories, fare_media, fare_products,
-#'   fare_leg_rules, fare_transfer_rules) fare tables
+#'   including shapes, frequencies, transfers, pathways, levels, feed_info,
+#'   translations, attributions and the GTFS v1 (fare_attributes/fare_rules)
+#'   and Fares v2 (areas, stop_areas, networks, route_networks,
+#'   rider_categories, fare_media, fare_products, fare_leg_rules,
+#'   fare_transfer_rules, timeframes) fare tables
 #' * non-standard columns and tables (reported as notes, the spec allows them)
 #' * duplicated primary keys in every table
 #' * referential integrity of every foreign key between tables
@@ -80,9 +81,9 @@ gtfs_validate_internal <- function(gtfs, good_news = FALSE) {
   # as non-standard (which the spec permits, so only a Note)
   spec <- list(
     agency = list(
-      req = c("agency_id", "agency_name", "agency_url", "agency_timezone"),
-      op = c("agency_lang", "agency_phone", "agency_fare_url", "agency_email",
-             "agency_noc")),
+      req = c("agency_name", "agency_url", "agency_timezone"),
+      op = c("agency_id", "agency_lang", "agency_phone", "agency_fare_url",
+             "agency_email", "agency_noc")),
     stops = list(
       req = c("stop_id", "stop_name", "stop_lat", "stop_lon"),
       op = c("stop_code", "tts_stop_name", "stop_desc", "zone_id", "stop_url",
@@ -221,6 +222,20 @@ gtfs_validate_internal <- function(gtfs, good_news = FALSE) {
     }
   }
 
+  # agency_id is required when there is more than one agency
+  if (has("agency") && nrow(gtfs$agency) > 1) {
+    if (!"agency_id" %in% names(gtfs$agency)) {
+      note("Error", "agency",
+           "required column(s) missing: agency_id")
+    } else {
+      n_na <- sum(is.na(gtfs$agency$agency_id))
+      if (n_na > 0) {
+        note("Error", "agency", n_na,
+             " missing value(s) in required column agency_id")
+      }
+    }
+  }
+
   # ---- 3. Missing values in required columns -------------------------------
   for (tb in names(spec)) {
     if (!has_rows(tb)) next
@@ -231,7 +246,14 @@ gtfs_validate_internal <- function(gtfs, good_news = FALSE) {
       if (tb == "fare_attributes" && col == "transfers") next
       if (tb == "transfers" && col == "transfer_type") next
       x <- gtfs[[tb]][[col]]
-      n_na <- sum(is.na(x))
+      if (tb == "stops" && col %in% c("stop_name", "stop_lat", "stop_lon") &&
+          "location_type" %in% names(gtfs$stops)) {
+        # generic nodes (3) and boarding areas (4) do not require name/coords
+        need <- !(gtfs$stops$location_type %in% c(3L, 4L))
+        n_na <- sum(is.na(x[need]))
+      } else {
+        n_na <- sum(is.na(x))
+      }
       if (n_na > 0) {
         note("Error", tb, n_na, " missing value(s) in required column ", col)
       }
@@ -271,6 +293,15 @@ gtfs_validate_internal <- function(gtfs, good_news = FALSE) {
       note("Error", tb, sum(dup), " duplicated ",
            paste(kc, collapse = "+"), " value(s): ",
            id_sample(do.call(paste, df[dup, , drop = FALSE])))
+    }
+  }
+  if (has_col("attributions", "attribution_id") && has_rows("attributions")) {
+    aid <- gtfs$attributions$attribution_id
+    aid <- aid[!is.na(aid) & aid != ""]
+    dup <- duplicated(aid)
+    if (any(dup)) {
+      note("Error", "attributions", sum(dup),
+           " duplicated attribution_id value(s): ", id_sample(aid[dup]))
     }
   }
 
@@ -322,8 +353,15 @@ gtfs_validate_internal <- function(gtfs, good_news = FALSE) {
   check_fk("frequencies", "trip_id", "trips", "trip_id")
   check_fk("transfers", "from_stop_id", "stops", "stop_id")
   check_fk("transfers", "to_stop_id", "stops", "stop_id")
+  check_fk("transfers", "from_route_id", "routes", "route_id", allow_blank = TRUE)
+  check_fk("transfers", "to_route_id", "routes", "route_id", allow_blank = TRUE)
+  check_fk("transfers", "from_trip_id", "trips", "trip_id", allow_blank = TRUE)
+  check_fk("transfers", "to_trip_id", "trips", "trip_id", allow_blank = TRUE)
   check_fk("pathways", "from_stop_id", "stops", "stop_id")
   check_fk("pathways", "to_stop_id", "stops", "stop_id")
+  check_fk("attributions", "agency_id", "agency", "agency_id", allow_blank = TRUE)
+  check_fk("attributions", "route_id", "routes", "route_id", allow_blank = TRUE)
+  check_fk("attributions", "trip_id", "trips", "trip_id", allow_blank = TRUE)
   check_fk("fare_attributes", "agency_id", "agency", "agency_id",
            allow_blank = TRUE)
   check_fk("fare_rules", "fare_id", "fare_attributes", "fare_id")
@@ -354,19 +392,27 @@ gtfs_validate_internal <- function(gtfs, good_news = FALSE) {
            "leg_group_id", allow_blank = TRUE)
   check_fk("fare_transfer_rules", "fare_product_id", "fare_products",
            "fare_product_id", allow_blank = TRUE)
-  check_fk("timeframes", "service_id", "calendar", "service_id")
-
-  # a service must exist in calendar or calendar_dates
-  if (has_rows("trips") && "service_id" %in% names(gtfs$trips) &&
-      (has("calendar") || has("calendar_dates"))) {
+  # a service in trips or timeframes must exist in calendar or calendar_dates
+  if (has("calendar") || has("calendar_dates")) {
     valid_sv <- c(
       if (has("calendar")) gtfs$calendar$service_id,
       if (has("calendar_dates")) gtfs$calendar_dates$service_id)
-    bad <- !gtfs$trips$service_id %in% valid_sv
-    if (any(bad)) {
-      note("Error", "trips", length(unique(gtfs$trips$service_id[bad])),
-           " service_id value(s) not found in calendar or calendar_dates: ",
-           id_sample(gtfs$trips$service_id[bad]))
+    if (has_rows("trips") && "service_id" %in% names(gtfs$trips)) {
+      bad <- !gtfs$trips$service_id %in% valid_sv
+      if (any(bad)) {
+        note("Error", "trips", length(unique(gtfs$trips$service_id[bad])),
+             " service_id value(s) not found in calendar or calendar_dates: ",
+             id_sample(gtfs$trips$service_id[bad]))
+      }
+    }
+    if (has_rows("timeframes") && "service_id" %in% names(gtfs$timeframes)) {
+      bad <- !gtfs$timeframes$service_id %in% valid_sv
+      if (any(bad)) {
+        note("Error", "timeframes",
+             length(unique(gtfs$timeframes$service_id[bad])),
+             " service_id value(s) not found in calendar or calendar_dates: ",
+             id_sample(gtfs$timeframes$service_id[bad]))
+      }
     }
   }
 
@@ -390,7 +436,12 @@ gtfs_validate_internal <- function(gtfs, good_news = FALSE) {
     }
     lat <- suppressWarnings(as.numeric(gtfs[[tb]][[lat_col]]))
     lon <- suppressWarnings(as.numeric(gtfs[[tb]][[lon_col]]))
-    n_missing <- sum(is.na(lat) | is.na(lon))
+    miss <- is.na(lat) | is.na(lon)
+    if (tb == "stops" && "location_type" %in% names(gtfs$stops)) {
+      # generic nodes (3) and boarding areas (4) may omit coordinates
+      miss <- miss & !(gtfs$stops$location_type %in% c(3L, 4L))
+    }
+    n_missing <- sum(miss)
     if (n_missing > 0) {
       note("Error", tb, n_missing, " row(s) with missing or non-numeric ",
            lat_col, "/", lon_col)
@@ -433,13 +484,20 @@ gtfs_validate_internal <- function(gtfs, good_news = FALSE) {
     }
     suppressWarnings(as.integer(as.character(x)))
   }
-  check_dates <- function(tb, col) {
+  check_dates <- function(tb, col, allow_na = FALSE) {
     if (!has_col(tb, col) || !has_rows(tb)) return(invisible(NULL))
     x <- gtfs[[tb]][[col]]
     if (inherits(x, "Date")) {
       bad <- is.na(x)
     } else {
-      bad <- is.na(as.Date(as.character(x), format = "%Y%m%d"))
+      xc <- as.character(x)
+      bad <- is.na(as.Date(xc, format = "%Y%m%d"))
+      if (allow_na) {
+        bad <- bad & !(is.na(xc) | xc == "")
+      }
+    }
+    if (allow_na && inherits(x, "Date")) {
+      bad <- rep(FALSE, length(x))
     }
     if (any(bad)) {
       note("Error", tb, sum(bad), " invalid ", col,
@@ -546,18 +604,31 @@ gtfs_validate_internal <- function(gtfs, good_news = FALSE) {
   check_color("routes", "route_text_color")
   check_enum("routes", "continuous_pickup", 0:3)
   check_enum("routes", "continuous_drop_off", 0:3)
+  if (has_col("routes", "route_sort_order") && has_rows("routes")) {
+    rso <- suppressWarnings(as.numeric(gtfs$routes$route_sort_order))
+    bad <- !is.na(rso) & rso < 0
+    if (any(bad)) {
+      note("Error", "routes", sum(bad),
+           " negative route_sort_order value(s)")
+    }
+  }
 
   # trips
   check_enum("trips", "direction_id", 0:1)
   check_enum("trips", "wheelchair_accessible", 0:2)
   check_enum("trips", "bikes_allowed", 0:2)
+  check_enum("trips", "cars_allowed", 0:2)
 
   # stop_times
   check_enum("stop_times", "pickup_type", 0:3)
   check_enum("stop_times", "drop_off_type", 0:3)
+  check_enum("stop_times", "continuous_pickup", 0:3)
+  check_enum("stop_times", "continuous_drop_off", 0:3)
   check_enum("stop_times", "timepoint", 0:1)
   check_time_format("stop_times", "arrival_time")
   check_time_format("stop_times", "departure_time")
+  check_time_format("stop_times", "start_pickup_drop_off_window")
+  check_time_format("stop_times", "end_pickup_drop_off_window")
   if (has_col("stop_times", c("trip_id", "stop_sequence")) &&
       has_rows("stop_times")) {
     st_trip <- gtfs$stop_times$trip_id
@@ -753,7 +824,77 @@ gtfs_validate_internal <- function(gtfs, good_news = FALSE) {
     }
   }
 
+  # pathways
+  if (has_rows("pathways")) {
+    check_enum("pathways", "pathway_mode", 1:7, allow_na = FALSE)
+    check_enum("pathways", "is_bidirectional", 0:1, allow_na = FALSE)
+    if (has_col("pathways", c("pathway_mode", "is_bidirectional"))) {
+      bad <- !is.na(gtfs$pathways$pathway_mode) &
+        gtfs$pathways$pathway_mode == 7 &
+        !is.na(gtfs$pathways$is_bidirectional) &
+        gtfs$pathways$is_bidirectional == 1
+      if (any(bad)) {
+        note("Error", "pathways", sum(bad),
+             " exit gate pathway(s) (pathway_mode = 7) must not be bidirectional")
+      }
+    }
+    if (has_col("pathways", "length")) {
+      ln <- suppressWarnings(as.numeric(gtfs$pathways$length))
+      bad <- !is.na(ln) & ln < 0
+      if (any(bad)) {
+        note("Error", "pathways", sum(bad), " negative length value(s)")
+      }
+    }
+    if (has_col("pathways", "traversal_time")) {
+      tt <- suppressWarnings(as.numeric(gtfs$pathways$traversal_time))
+      bad <- !is.na(tt) & tt <= 0
+      if (any(bad)) {
+        note("Error", "pathways", sum(bad),
+             " non-positive traversal_time value(s)")
+      }
+    }
+    if (has_col("pathways", "min_width")) {
+      mw <- suppressWarnings(as.numeric(gtfs$pathways$min_width))
+      bad <- !is.na(mw) & mw <= 0
+      if (any(bad)) {
+        note("Error", "pathways", sum(bad),
+             " non-positive min_width value(s)")
+      }
+    }
+    if (has_col("pathways", "stair_count")) {
+      sc <- suppressWarnings(as.numeric(gtfs$pathways$stair_count))
+      bad <- !is.na(sc) & sc == 0
+      if (any(bad)) {
+        note("Error", "pathways", sum(bad),
+             " zero stair_count value(s)")
+      }
+    }
+    if (has_col("stops", c("stop_id", "location_type")) &&
+        has_col("pathways", c("from_stop_id", "to_stop_id"))) {
+      stations <- gtfs$stops$stop_id[
+        !is.na(gtfs$stops$location_type) & gtfs$stops$location_type == 1]
+      bad <- gtfs$pathways$from_stop_id %in% stations |
+        gtfs$pathways$to_stop_id %in% stations
+      if (any(bad)) {
+        note("Error", "pathways", sum(bad),
+             " pathway(s) reference a station (location_type = 1)")
+      }
+    }
+  }
+
+  # levels
+  if (has_col("levels", "level_index") && has_rows("levels")) {
+    raw <- gtfs$levels$level_index
+    li <- suppressWarnings(as.numeric(raw))
+    bad <- !is.na(raw) & is.na(li)
+    if (any(bad)) {
+      note("Error", "levels", sum(bad), " non-numeric level_index value(s)")
+    }
+  }
+
   # feed_info
+  check_dates("feed_info", "feed_start_date", allow_na = TRUE)
+  check_dates("feed_info", "feed_end_date", allow_na = TRUE)
   if (has_col("feed_info", c("feed_start_date", "feed_end_date")) &&
       has_rows("feed_info")) {
     fs <- date_int(gtfs$feed_info$feed_start_date)
@@ -762,6 +903,94 @@ gtfs_validate_internal <- function(gtfs, good_news = FALSE) {
       note("Error", "feed_info", "feed_start_date is after feed_end_date")
     }
   }
+  if (has_rows("feed_info") && nrow(gtfs$feed_info) > 1) {
+    note("Warning", "feed_info", "feed_info should contain a single row")
+  }
+
+  # attributions
+  if (has_rows("attributions")) {
+    check_enum("attributions", "is_producer", 0:1)
+    check_enum("attributions", "is_operator", 0:1)
+    check_enum("attributions", "is_authority", 0:1)
+    ref_cols <- intersect(c("agency_id", "route_id", "trip_id"),
+                          names(gtfs$attributions))
+    if (length(ref_cols) > 1) {
+      n_set <- Reduce(`+`, lapply(ref_cols, function(cc) {
+        v <- gtfs$attributions[[cc]]
+        as.integer(!is.na(v) & v != "")
+      }))
+      if (any(n_set > 1)) {
+        note("Error", "attributions", sum(n_set > 1),
+             " row(s) specify more than one of agency_id, route_id, trip_id")
+      }
+    }
+    role_cols <- intersect(c("is_producer", "is_operator", "is_authority"),
+                           names(gtfs$attributions))
+    if (length(role_cols) == 0) {
+      note("Warning", "attributions",
+           "attribution(s) have none of is_producer, is_operator, is_authority set")
+    } else {
+      has_role <- Reduce(`|`, lapply(role_cols, function(cc) {
+        v <- gtfs$attributions[[cc]]
+        !is.na(v) & v == 1
+      }))
+      if (any(!has_role)) {
+        note("Warning", "attributions", sum(!has_role),
+             " row(s) have none of is_producer, is_operator, is_authority = 1")
+      }
+    }
+  }
+
+  # translations
+  if (has_rows("translations")) {
+    check_enum("translations", "table_name",
+               c("agency", "stops", "routes", "trips", "stop_times",
+                 "pathways", "levels", "feed_info", "attributions"),
+               allow_na = FALSE)
+    if ("table_name" %in% names(gtfs$translations)) {
+      tn <- as.character(gtfs$translations$table_name)
+      has_val <- function(col) {
+        if (!col %in% names(gtfs$translations)) {
+          return(rep(FALSE, nrow(gtfs$translations)))
+        }
+        v <- gtfs$translations[[col]]
+        !is.na(v) & v != ""
+      }
+      has_rid <- has_val("record_id")
+      has_sub <- has_val("record_sub_id")
+      has_fv <- has_val("field_value")
+
+      bad_both <- has_fv & (has_rid | has_sub)
+      if (any(bad_both)) {
+        note("Error", "translations", sum(bad_both),
+             " row(s) specify field_value together with record_id or record_sub_id")
+      }
+      bad_fi <- !is.na(tn) & tn == "feed_info" & (has_rid | has_sub | has_fv)
+      if (any(bad_fi)) {
+        note("Error", "translations", sum(bad_fi),
+             " feed_info translation(s) must not specify record_id, record_sub_id or field_value")
+      }
+      bad_no_id <- !is.na(tn) & tn != "feed_info" & !has_fv & !has_rid
+      if (any(bad_no_id)) {
+        note("Error", "translations", sum(bad_no_id),
+             " row(s) missing record_id when field_value is empty")
+      }
+      bad_st_sub <- !is.na(tn) & tn == "stop_times" & has_rid & !has_sub
+      if (any(bad_st_sub)) {
+        note("Error", "translations", sum(bad_st_sub),
+             " stop_times translation(s) with record_id must specify record_sub_id")
+      }
+      bad_other_sub <- !is.na(tn) & tn != "stop_times" & has_sub
+      if (any(bad_other_sub)) {
+        note("Error", "translations", sum(bad_other_sub),
+             " row(s) specify record_sub_id for a table other than stop_times")
+      }
+    }
+  }
+
+  # timeframes
+  check_time_format("timeframes", "start_time")
+  check_time_format("timeframes", "end_time")
 
   # fares (GTFS v1)
   if (has_col("fare_attributes", "price") && has_rows("fare_attributes")) {
@@ -866,19 +1095,26 @@ gtfs_validate_internal <- function(gtfs, good_news = FALSE) {
 #' 6. Remove Calendar that have service_id that doesn't exist in trips
 #' 7. Remove Calendar_dates that have service_id that doesn't exist in trips
 #' 8. Remove rows in the optional tables (shapes, frequencies, transfers,
-#'    pathways and the GTFS v1/Fares v2 fare tables) that reference stops,
-#'    routes or trips that don't exist
+#'    pathways, translations, attributions, timeframes and the GTFS v1/Fares v2
+#'    fare tables) that reference stops, routes, trips or services that don't
+#'    exist
 #'
 #' @return a gtfs object
 #' @export
 gtfs_force_valid <- function(gtfs) {
   message("This function does not fix problems it just removes them")
 
-  # 1. Stops with missing lat/lon
-  gtfs$stops <- gtfs$stops[!is.na(gtfs$stops$stop_lon) & !is.na(gtfs$stops$stop_lat),]
+  # 1. Stops with missing lat/lon (preserving generic nodes/boarding areas)
+  has_coords <- !is.na(gtfs$stops$stop_lon) & !is.na(gtfs$stops$stop_lat)
+  if ("location_type" %in% names(gtfs$stops)) {
+    has_coords <- has_coords | (gtfs$stops$location_type %in% c(3L, 4L))
+  }
+  gtfs$stops <- gtfs$stops[has_coords,]
 
   # 2. Routes that have agency_id that doesn't exist in agency
-  gtfs$routes <- gtfs$routes[gtfs$routes$agency_id %in%  gtfs$agency$agency_id,]
+  if ("agency_id" %in% names(gtfs$routes) && "agency_id" %in% names(gtfs$agency)) {
+    gtfs$routes <- gtfs$routes[gtfs$routes$agency_id %in%  gtfs$agency$agency_id,]
+  }
 
   # 3. Trips that have route_id that doesn't exist in route
   gtfs$trips <- gtfs$trips[gtfs$trips$route_id %in%  gtfs$routes$route_id,]
