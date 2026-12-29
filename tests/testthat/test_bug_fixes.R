@@ -1081,6 +1081,32 @@ test_that("makeCalendarInner handles the G18334 overlay pattern (2018 CIF)", {
   expect_true(nrow(res[[1]]) > 0)
 })
 
+test_that("makeCalendar keeps a cancellation that falls between two overlays", {
+  # A Sunday train with changed times on 11 and 25 October, cancelled on the 18th
+  sched <- data.table::data.table(
+    `Train UID` = "C00165",
+    `Date Runs From` = as.Date(c("2026-10-04", "2026-10-11", "2026-10-25", "2026-10-18")),
+    `Date Runs To` = as.Date(c("2026-12-06", "2026-10-11", "2026-10-25", "2026-10-18")),
+    `Days Run` = "0000001",
+    `STP indicator` = c("P", "O", "O", "C"),
+    rowID = 1:4
+  )
+  res <- makeCalendar(sched, ncores = 1)
+  running <- function(day) {
+    day <- as.Date(day)
+    cancelled <- res[[2]]$UID[res[[2]]$start_date == day]
+    cal <- res[[1]]
+    on <- cal$start_date <= day & cal$end_date >= day & cal$sunday == 1
+    cal$rowID[on & !cal$UID %in% cancelled]
+  }
+
+  expect_equal(running("2026-10-04"), 1L)
+  expect_equal(running("2026-10-11"), 2L)
+  expect_length(running("2026-10-18"), 0)
+  expect_equal(running("2026-10-25"), 3L)
+  expect_equal(running("2026-11-01"), 1L)
+})
+
 
 test_that("gtfs_interpolate_times interpolates only trips that need it", {
   gtfs <- list(
