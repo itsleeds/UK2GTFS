@@ -12,7 +12,8 @@ gtfs_add_fares(
   user_type = NULL,
   product_name = NULL,
   direction = NULL,
-  latest = TRUE
+  latest = TRUE,
+  operator_wide = FALSE
 )
 }
 \arguments{
@@ -34,6 +35,9 @@ they will all be emitted but GTFS v1 cannot distinguish passenger types.}
 \item{latest}{logical, where there are several versions of the fares for one
 operator, line, direction and product, use only the one with the latest
 start date? Default `TRUE`.}
+
+\item{operator_wide}{logical, give singles and returns that name no line to
+the operator's routes? Default `FALSE`, see [netex_match_routes()].}
 }
 \value{
 the GTFS object with fare tables added.

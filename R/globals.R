@@ -41,7 +41,7 @@ utils::globalVariables(c(
   'is_default_fare_category',
   # NeTEx fares (netex_fares_match.R / netex_fares_report)
   'agency_key', 'op_key', 'idx', 'line_public_code', 'route_short_name',
-  'operator_noc', 'matched', 'i.route_id', 'x.route_id',
+  'operator_noc', 'matched', 'reason', 'files',
   # stops_per_week_functions.R
   'day_flag', 'TMP_dep', 'n_departures',
   # gtfs_deduplicate.R

@@ -114,6 +114,8 @@ netex_filter_fares <- function(netex_list,
 #'   is included.
 #' @param trip_type,user_type,product_name,direction optional filters, as in
 #'   [netex_filter_fares()].
+#' @param operator_wide logical, count singles and returns that name no line?
+#'   See [netex_match_routes()].
 #' @return a list with elements `overview` (named numeric summary),
 #'   `by_product`, `by_trip_type`, `by_user_type` (data.tables of counts) and,
 #'   when `gtfs` is given:
@@ -130,7 +132,7 @@ netex_filter_fares <- function(netex_list,
 #' @export
 netex_fares_report <- function(netex_list, gtfs = NULL, trip_type = NULL,
                                user_type = NULL, product_name = NULL,
-                               direction = NULL) {
+                               direction = NULL, operator_wide = FALSE) {
   fails <- netex_read_failures(netex_list)
   everything <- netex_list
   netex_list <- netex_filter_fares(netex_list, trip_type = trip_type,
@@ -169,7 +171,7 @@ netex_fares_report <- function(netex_list, gtfs = NULL, trip_type = NULL,
   )
 
   if (!is.null(gtfs)) {
-    m <- netex_match_routes(netex_list, gtfs)
+    m <- netex_match_routes(netex_list, gtfs, operator_wide = operator_wide)
     out$match <- m
     key <- paste(m$operator_noc, m$line_public_code)
     u <- m[!key %in% key[m$matched], ]
@@ -190,14 +192,18 @@ netex_fares_report <- function(netex_list, gtfs = NULL, trip_type = NULL,
     all_lines <- netex_file_lines(everything)
     all_lines$op_key <- toupper(all_lines$operator_noc)
     any_fare <- if (length(everything) == length(netex_list)) character() else
-      netex_match_routes(everything, gtfs)$route_id
+      netex_match_routes(everything, gtfs, operator_wide = operator_wide)$route_id
     chosen <- netex_file_lines(netex_list)
+    nameless <- m$reason %in% c("fare names no line", "stops differ from the timetable") &
+      is.na(m$line_public_code) & m$trip_type %in% c("single", "return")
+    nameless <- toupper(m$operator_noc[nameless])
     same_line <- paste(w$op_key, w$line_key) %in%
       paste(toupper(chosen$operator_noc), netex_line_key(chosen$line))
     w$reason <- ifelse(!w$op_key %in% all_lines$op_key, "operator has no fares files",
       ifelse(same_line & !is.na(w$line), "fares for this line number have no stops or prices for it",
       ifelse(w$route_id %in% any_fare, "only other kinds of fare",
-             "line not in the operator's fares files")))
+      ifelse(w$op_key %in% nameless, "only fares that name no line",
+             "line not in the operator's fares files"))))
     w <- w[order(-w$trips), ]
     out$timetables_without_fares <- data.table::data.table(
       route_id = w$route_id, operator_noc = w$noc, line = w$line,
@@ -321,9 +327,9 @@ netex_route_stops <- function(gtfs) {
 #'     has it, otherwise from `agency_id`.}
 #'   \item{operator and similar line}{As above, but the line number is written
 #'     differently ("061" and "61", "x1" and "X1").}
-#'   \item{operator-wide fare}{A single or return that names no line, for a
-#'     route of that operator which has no such ticket of its own, and has
-#'     nearly all its stops in the area of the fare.}
+#'   \item{operator-wide fare}{Only with `operator_wide = TRUE`: a single or
+#'     return that names no line, for a route of that operator which has no such
+#'     ticket of its own, and has nearly all its stops in the area of the fare.}
 #'   \item{line and stops}{The operator differs, but the line number is the same
 #'     and the fares cover at least `min_overlap` of the stops of a route that
 #'     has no other match. This finds lines whose fares are published under the
@@ -340,8 +346,10 @@ netex_route_stops <- function(gtfs) {
 #'   `route_id`, `route_short_name`, `agency_id`), and ideally `agency`,
 #'   `trips` and `stop_times`.
 #' @param operator_wide logical, should singles and returns that name no line be
-#'   matched to the operator's routes? Default `TRUE`. Passes that name no line
-#'   are never matched.
+#'   matched to the operator's routes? Default `FALSE`, because as well as real
+#'   flat fares these include excess fares, donations and staff discounts that
+#'   operators label as adult singles. Choose the products you want with
+#'   [netex_filter_fares()] first. Passes that name no line are never matched.
 #' @param min_overlap number from 0 to 1, the share of a route's stops that must
 #'   be in the fares of another operator for a "line and stops" match.
 #' @return a data.table with columns `idx` (index into `netex_list`),
@@ -351,7 +359,7 @@ netex_route_stops <- function(gtfs) {
 #'   several. A line in a file that matches nothing has one row, with
 #'   `route_id = NA`.
 #' @export
-netex_match_routes <- function(netex_list, gtfs, operator_wide = TRUE,
+netex_match_routes <- function(netex_list, gtfs, operator_wide = FALSE,
                                min_overlap = 0.7) {
   routes <- netex_gtfs_routes(gtfs)
   on_route <- netex_route_stops(gtfs)

@@ -4,7 +4,7 @@
 \alias{gtfs_add_fares_v1}
 \title{Add GTFS v1 fares (fare_attributes + fare_rules) from NeTEx}
 \usage{
-gtfs_add_fares_v1(gtfs, netex_list, payment_method = 0L)
+gtfs_add_fares_v1(gtfs, netex_list, payment_method = 0L, operator_wide = FALSE)
 }
 \arguments{
 \item{gtfs}{a GTFS object (named list).}
@@ -14,6 +14,8 @@ product(s) you want, see [netex_filter_fares()]).}
 
 \item{payment_method}{integer, GTFS `payment_method` (0 = paid on board,
 1 = paid before boarding). Default 0, matching on-board bus ticket sales.}
+
+\item{operator_wide}{logical, see [netex_match_routes()].}
 }
 \value{
 the GTFS object with `fare_attributes`, `fare_rules` and a

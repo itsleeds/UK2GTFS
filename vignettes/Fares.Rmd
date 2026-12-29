@@ -128,8 +128,8 @@ for, best first:
    The operator is `agency_id` in feeds made by `transxchange2gtfs()`, and
    `agency_noc` in the GTFS that the Bus Open Data Service makes;
 2. the same operator, with the line number written differently (`061` and `61`);
-3. a single or return for an operator's whole network, for lines that have no
-   such ticket of their own;
+3. with `operator_wide = TRUE`, a single or return for an operator's whole
+   network, for lines that have no such ticket of their own;
 4. the same line number and stops, but another operator, for fares published
    under the code of a sister company.
 
@@ -267,14 +267,15 @@ line) rather than a zonal fare triangle. These are read (`meta$fare_kind` is
 with no `from_area_id`/`to_area_id`. No `zone_id`/`areas` are produced for a
 flat-fare line.
 
-### 6. Operator-wide fares are only matched for singles and returns
+### 6. Operator-wide fares are only matched if you ask
 
 Many flat fares (about 42,000 files nationally) carry **no line number** because
-they apply to a whole operator's network. Singles and returns like this are given
-to the operator's routes that have no such ticket of their own and lie within the
-area of the fare. Set `operator_wide = FALSE` in `netex_match_routes()` to see
-the matches without them. Passes are not matched, and are listed in the report
-with the reason "fare names no line".
+they apply to a whole operator's network. Some are the only fare a small operator
+has. Others are labelled as adult singles but are excess fares, donations or staff
+discounts, which would look like very cheap tickets. They are therefore left out
+unless you choose the products you want with `product_name` and set
+`operator_wide = TRUE`. They then go to the operator's routes that have no such
+ticket of their own and lie within the area of the fare. Passes are never matched.
 
 ### 7. One product/tariff per file is read
 

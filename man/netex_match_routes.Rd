@@ -4,7 +4,7 @@
 \alias{netex_match_routes}
 \title{Match NeTEx fare lines to GTFS routes}
 \usage{
-netex_match_routes(netex_list, gtfs, operator_wide = TRUE, min_overlap = 0.7)
+netex_match_routes(netex_list, gtfs, operator_wide = FALSE, min_overlap = 0.7)
 }
 \arguments{
 \item{netex_list}{list of parsed NeTEx fare objects.}
@@ -14,8 +14,10 @@ netex_match_routes(netex_list, gtfs, operator_wide = TRUE, min_overlap = 0.7)
 `trips` and `stop_times`.}
 
 \item{operator_wide}{logical, should singles and returns that name no line be
-matched to the operator's routes? Default `TRUE`. Passes that name no line
-are never matched.}
+matched to the operator's routes? Default `FALSE`, because as well as real
+flat fares these include excess fares, donations and staff discounts that
+operators label as adult singles. Choose the products you want with
+[netex_filter_fares()] first. Passes that name no line are never matched.}
 
 \item{min_overlap}{number from 0 to 1, the share of a route's stops that must
 be in the fares of another operator for a "line and stops" match.}
@@ -39,9 +41,9 @@ public line number and the stops. The ways to match, best first, are given in
     has it, otherwise from `agency_id`.}
   \item{operator and similar line}{As above, but the line number is written
     differently ("061" and "61", "x1" and "X1").}
-  \item{operator-wide fare}{A single or return that names no line, for a
-    route of that operator which has no such ticket of its own, and has
-    nearly all its stops in the area of the fare.}
+  \item{operator-wide fare}{Only with `operator_wide = TRUE`: a single or
+    return that names no line, for a route of that operator which has no such
+    ticket of its own, and has nearly all its stops in the area of the fare.}
   \item{line and stops}{The operator differs, but the line number is the same
     and the fares cover at least `min_overlap` of the stops of a route that
     has no other match. This finds lines whose fares are published under the

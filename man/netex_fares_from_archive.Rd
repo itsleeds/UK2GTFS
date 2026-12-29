@@ -15,7 +15,8 @@ netex_fares_from_archive(
   trip_type = NULL,
   user_type = NULL,
   product_name = NULL,
-  direction = NULL
+  direction = NULL,
+  operator_wide = FALSE
 )
 }
 \arguments{
@@ -40,6 +41,8 @@ that have no fares (default `TRUE`).}
 
 \item{trip_type, user_type, product_name, direction}{optional fare-type filters
 passed to [gtfs_add_fares()].}
+
+\item{operator_wide}{logical, see [netex_match_routes()].}
 }
 \value{
 the GTFS object with fare tables added. The parsed NeTEx list and the

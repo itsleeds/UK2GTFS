@@ -162,6 +162,7 @@ netex_zones_norm <- function(zones) {
 #'   that have no fares (default `TRUE`).
 #' @param trip_type,user_type,product_name,direction optional fare-type filters
 #'   passed to [gtfs_add_fares()].
+#' @param operator_wide logical, see [netex_match_routes()].
 #' @return the GTFS object with fare tables added. The parsed NeTEx list and the
 #'   report are attached as attributes `"netex"` and `"report"` for inspection.
 #' @export
@@ -175,17 +176,20 @@ netex_fares_from_archive <- function(archive,
                                      trip_type = NULL,
                                      user_type = NULL,
                                      product_name = NULL,
-                                     direction = NULL) {
+                                     direction = NULL,
+                                     operator_wide = FALSE) {
   xmls <- netex_unzip(archive, exdir = exdir, pattern = pattern)
   message("Reading ", length(xmls), " NeTEx fare files on ", ncores, " core(s)")
   netex <- netex_read_fares_multiple(xmls, ncores = ncores)
   rep <- if (report) {
     netex_fares_report(netex, gtfs, trip_type = trip_type, user_type = user_type,
-                       product_name = product_name, direction = direction)
+                       product_name = product_name, direction = direction,
+                       operator_wide = operator_wide)
   }
   gtfs <- gtfs_add_fares(gtfs, netex, fares_version = fares_version,
                          trip_type = trip_type, user_type = user_type,
-                         product_name = product_name, direction = direction)
+                         product_name = product_name, direction = direction,
+                         operator_wide = operator_wide)
   attr(gtfs, "netex") <- netex
   attr(gtfs, "report") <- rep
   gtfs
@@ -213,6 +217,8 @@ netex_fares_from_archive <- function(archive,
 #' @param latest logical, where there are several versions of the fares for one
 #'   operator, line, direction and product, use only the one with the latest
 #'   start date? Default `TRUE`.
+#' @param operator_wide logical, give singles and returns that name no line to
+#'   the operator's routes? Default `FALSE`, see [netex_match_routes()].
 #' @return the GTFS object with fare tables added.
 #' @export
 gtfs_add_fares <- function(gtfs,
@@ -222,7 +228,8 @@ gtfs_add_fares <- function(gtfs,
                            user_type = NULL,
                            product_name = NULL,
                            direction = NULL,
-                           latest = TRUE) {
+                           latest = TRUE,
+                           operator_wide = FALSE) {
   netex_list <- netex_filter_fares(netex_list,
                                    trip_type = trip_type,
                                    user_type = user_type,
@@ -235,9 +242,9 @@ gtfs_add_fares <- function(gtfs,
   if (latest) netex_list <- netex_latest_fares(netex_list)
 
   if (fares_version == 1) {
-    gtfs_add_fares_v1(gtfs, netex_list)
+    gtfs_add_fares_v1(gtfs, netex_list, operator_wide = operator_wide)
   } else if (fares_version == 2) {
-    gtfs_add_fares_v2(gtfs, netex_list)
+    gtfs_add_fares_v2(gtfs, netex_list, operator_wide = operator_wide)
   } else {
     stop("fares_version must be 1 or 2")
   }
@@ -260,11 +267,13 @@ gtfs_add_fares <- function(gtfs,
 #'   product(s) you want, see [netex_filter_fares()]).
 #' @param payment_method integer, GTFS `payment_method` (0 = paid on board,
 #'   1 = paid before boarding). Default 0, matching on-board bus ticket sales.
+#' @param operator_wide logical, see [netex_match_routes()].
 #' @return the GTFS object with `fare_attributes`, `fare_rules` and a
 #'   `stops$zone_id` column added.
 #' @export
-gtfs_add_fares_v1 <- function(gtfs, netex_list, payment_method = 0L) {
-  match_tbl <- netex_match_routes(netex_list, gtfs)
+gtfs_add_fares_v1 <- function(gtfs, netex_list, payment_method = 0L,
+                              operator_wide = FALSE) {
+  match_tbl <- netex_match_routes(netex_list, gtfs, operator_wide = operator_wide)
   gtfs_stops <- unique(as.character(gtfs$stops$stop_id))
   links <- netex_matched_rows(match_tbl)
   name_areas <- netex_area_namer()
@@ -397,12 +406,14 @@ gtfs_add_fares_v1 <- function(gtfs, netex_list, payment_method = 0L) {
 #' @param fare_media_name,fare_media_type the ticket medium recorded in
 #'   `fare_media`. Defaults describe a cash on-board paper ticket
 #'   (`fare_media_type = 0`).
+#' @param operator_wide logical, see [netex_match_routes()].
 #' @return the GTFS object with GTFS-Fares-v2 tables added.
 #' @export
 gtfs_add_fares_v2 <- function(gtfs, netex_list,
                               fare_media_name = "cash",
-                              fare_media_type = 0L) {
-  match_tbl <- netex_match_routes(netex_list, gtfs)
+                              fare_media_type = 0L,
+                              operator_wide = FALSE) {
+  match_tbl <- netex_match_routes(netex_list, gtfs, operator_wide = operator_wide)
   gtfs_stops <- unique(as.character(gtfs$stops$stop_id))
   links <- netex_matched_rows(match_tbl)
   name_areas <- netex_area_namer()

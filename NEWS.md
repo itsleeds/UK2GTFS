@@ -29,7 +29,8 @@
       number alone and could go to another operator's line;
     * needs a stop in common, gives fares to every route of a line rather than
       the first, allows for line numbers written differently, and matches fares
-      published by a sister company or for an operator's whole network;
+      published by a sister company. Singles for an operator's whole network
+      are matched with `operator_wide = TRUE`;
     * **a file now has one row for each route it matches**, and the new columns
       `match_type` and `reason` explain each result.
 * `netex_fares_report()` now counts the fares without a timetable and the

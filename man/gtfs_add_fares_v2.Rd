@@ -8,7 +8,8 @@ gtfs_add_fares_v2(
   gtfs,
   netex_list,
   fare_media_name = "cash",
-  fare_media_type = 0L
+  fare_media_type = 0L,
+  operator_wide = FALSE
 )
 }
 \arguments{
@@ -19,6 +20,8 @@ gtfs_add_fares_v2(
 \item{fare_media_name, fare_media_type}{the ticket medium recorded in
 `fare_media`. Defaults describe a cash on-board paper ticket
 (`fare_media_type = 0`).}
+
+\item{operator_wide}{logical, see [netex_match_routes()].}
 }
 \value{
 the GTFS object with GTFS-Fares-v2 tables added.

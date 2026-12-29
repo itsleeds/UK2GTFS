@@ -427,20 +427,20 @@ test_that("singles for a whole operator go to lines without their own", {
   gtfs <- make_link_gtfs()
   whole <- make_fares("BBBB", NA_character_, c("C1", "C2", "D1", "D2", "D3", "D4"))
   own <- make_fares("BBBB", "X98", c("D1", "D2"))
-  m <- netex_match_routes(list(whole), gtfs)
+  m <- netex_match_routes(list(whole), gtfs, operator_wide = TRUE)
   expect_setequal(m$route_id, c("r3", "r4"))
   expect_equal(unique(m$match_type), "operator-wide fare")
 
-  m <- netex_match_routes(list(whole, own), gtfs)
+  m <- netex_match_routes(list(whole, own), gtfs, operator_wide = TRUE)
   expect_equal(m$route_id[m$idx == 1], "r3")
 
-  expect_false(any(netex_match_routes(list(whole), gtfs, operator_wide = FALSE)$matched))
+  expect_false(any(netex_match_routes(list(whole), gtfs)$matched))
 
   # a fare for part of the network, or a pass, isn't given to a whole route
   part <- make_fares("BBBB", NA_character_, c("C1", "D1"))
-  expect_false(any(netex_match_routes(list(part), gtfs)$matched))
+  expect_false(any(netex_match_routes(list(part), gtfs, operator_wide = TRUE)$matched))
   pass <- make_fares("BBBB", NA_character_, c("C1", "C2"), trip = "multiple")
-  expect_false(any(netex_match_routes(list(pass), gtfs)$matched))
+  expect_false(any(netex_match_routes(list(pass), gtfs, operator_wide = TRUE)$matched))
 })
 
 test_that("files with the same name keep their own matches", {

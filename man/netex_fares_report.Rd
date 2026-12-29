@@ -10,7 +10,8 @@ netex_fares_report(
   trip_type = NULL,
   user_type = NULL,
   product_name = NULL,
-  direction = NULL
+  direction = NULL,
+  operator_wide = FALSE
 )
 }
 \arguments{
@@ -22,6 +23,9 @@ is included.}
 
 \item{trip_type, user_type, product_name, direction}{optional filters, as in
 [netex_filter_fares()].}
+
+\item{operator_wide}{logical, count singles and returns that name no line?
+See [netex_match_routes()].}
 }
 \value{
 a list with elements `overview` (named numeric summary),
