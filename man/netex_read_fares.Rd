@@ -15,6 +15,9 @@ a list with elements:
     \item{meta}{one-row data.table of file / operator / line / product
       attributes (operator NOC, line public code, direction, currency,
       product name & type, trip type, user type, validity dates).}
+    \item{lines}{data.table of every line the fares are for
+      (`operator_noc`, `line_public_code`). `line_public_code` is `NA` for a
+      fare that covers an operator's whole network.}
     \item{stops}{data.table of scheduled stop points (`stop_id` is the ATCO
       code with the `atco:` prefix removed), with name and locality.}
     \item{zones}{long data.table mapping each fare `zone_id` to its member

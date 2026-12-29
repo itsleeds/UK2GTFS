@@ -34,21 +34,89 @@ netex_sanitize_id <- function(x) {
 }
 
 
-#' Indices of NeTEx files matched to a GTFS route
+#' NeTEx files matched to a GTFS route
 #'
-#' Returns the `netex_list` positions that matched a route, and reports once how
-#' many were skipped (nationally most files belong to lines not in a given GTFS,
+#' Returns each file and route that matched, and reports once how many files
+#' were skipped (nationally most files belong to lines not in a given GTFS,
 #' so a per-file warning would flood the log).
 #'
 #' @param match_tbl output of [netex_match_routes()].
+#' @return the rows of `match_tbl` with a route, one for each file and route.
 #' @noRd
-netex_matched_indices <- function(match_tbl) {
-  n_unmatched <- sum(!match_tbl$matched)
+netex_matched_rows <- function(match_tbl) {
+  used <- unique(match_tbl$idx[match_tbl$matched])
+  n_unmatched <- length(setdiff(match_tbl$idx, used))
   if (n_unmatched > 0) {
     message(n_unmatched, " NeTEx fare file(s) had no matching GTFS route and ",
-            "were skipped (", sum(match_tbl$matched), " matched).")
+            "were skipped (", length(used), " matched).")
   }
-  match_tbl$idx[match_tbl$matched]
+  unique(match_tbl[match_tbl$matched, ], by = c("idx", "route_id"))
+}
+
+
+#' Keep the newest of several versions of the same fares
+#'
+#' An archive often has last month's and this month's file for a line. Files are
+#' versions of each other when the operator, line, direction and product are the
+#' same, and the one with the latest start date is kept.
+#' @param netex_list list of parsed NeTEx fare objects.
+#' @noRd
+netex_latest_fares <- function(netex_list) {
+  if (length(netex_list) < 2) return(netex_list)
+  m <- data.table::rbindlist(lapply(unname(netex_list), `[[`, "meta"), fill = TRUE)
+  key <- do.call(paste, c(m[, c("operator_noc", "line_id", "line_private_code", "line_name",
+                                "direction", "product_id", "product_name", "trip_type",
+                                "user_type")], sep = "|"))
+  from <- substr(m$valid_from, 1, 10)
+  from[is.na(from)] <- ""
+  newest <- tapply(from, key, max)
+  netex_list[from == newest[key]]
+}
+
+
+#' Name the areas of a fares file
+#'
+#' Two files for one route can use the same zone id for different stops. This
+#' returns a function that gives those zones different area ids, while zones
+#' that are the same keep the same id.
+#' @noRd
+netex_area_namer <- function() {
+  seen <- new.env(parent = emptyenv())
+  function(zones, prefix) {
+    stops <- split(zones$stop_id, zones$zone_id)
+    vapply(names(stops), function(z) {
+      sig <- paste(sort(unique(stops[[z]])), collapse = " ")
+      base <- id <- paste0(prefix, netex_sanitize_id(z))
+      n <- 1L
+      while (!is.null(seen[[id]]) && seen[[id]] != sig) {
+        n <- n + 1L
+        id <- paste0(base, "_v", n)
+      }
+      assign(id, sig, envir = seen)
+      id
+    }, character(1))
+  }
+}
+
+
+#' Join the boarding and alighting halves of each fare zone
+#'
+#' Arriva, Stagecoach and others list each zone twice, for getting on and for
+#' getting off. GTFS v1 allows a stop only one zone, so the halves are joined
+#' where that leaves each stop in one zone.
+#' @param nx a parsed NeTEx fare object.
+#' @noRd
+netex_join_zone_halves <- function(nx) {
+  end <- "@(boarding|alighting)$"
+  z <- netex_zones_norm(nx$zones)
+  if (!any(grepl(end, z$zone_id))) return(nx)
+  z$zone_id <- sub(end, "", z$zone_id)
+  z <- z[!duplicated(z[, c("zone_id", "stop_id")]), ]
+  if (anyDuplicated(z$stop_id)) return(nx)
+  nx$zones <- z
+  nx$fares$from_zone <- sub(end, "", nx$fares$from_zone)
+  nx$fares$to_zone <- sub(end, "", nx$fares$to_zone)
+  nx
 }
 
 
@@ -89,8 +157,9 @@ netex_zones_norm <- function(zones) {
 #' @param pattern optional regex to restrict which archive entries are
 #'   extracted (e.g. an operator name), passed to [netex_unzip()].
 #' @param exdir directory to extract into (default a temp folder).
-#' @param report logical, print a [netex_fares_report()] summary (default
-#'   `TRUE`).
+#' @param report logical, print a [netex_fares_report()] summary of the chosen
+#'   fares, with the number of fares that have no timetable and of timetables
+#'   that have no fares (default `TRUE`).
 #' @param trip_type,user_type,product_name,direction optional fare-type filters
 #'   passed to [gtfs_add_fares()].
 #' @return the GTFS object with fare tables added. The parsed NeTEx list and the
@@ -110,7 +179,10 @@ netex_fares_from_archive <- function(archive,
   xmls <- netex_unzip(archive, exdir = exdir, pattern = pattern)
   message("Reading ", length(xmls), " NeTEx fare files on ", ncores, " core(s)")
   netex <- netex_read_fares_multiple(xmls, ncores = ncores)
-  rep <- if (report) netex_fares_report(netex, gtfs) else NULL
+  rep <- if (report) {
+    netex_fares_report(netex, gtfs, trip_type = trip_type, user_type = user_type,
+                       product_name = product_name, direction = direction)
+  }
   gtfs <- gtfs_add_fares(gtfs, netex, fares_version = fares_version,
                          trip_type = trip_type, user_type = user_type,
                          product_name = product_name, direction = direction)
@@ -138,6 +210,9 @@ netex_fares_from_archive <- function(archive,
 #'   `fares_version = 1` you should select a single product type (e.g.
 #'   `trip_type = "single", user_type = "adult"`); if several products remain
 #'   they will all be emitted but GTFS v1 cannot distinguish passenger types.
+#' @param latest logical, where there are several versions of the fares for one
+#'   operator, line, direction and product, use only the one with the latest
+#'   start date? Default `TRUE`.
 #' @return the GTFS object with fare tables added.
 #' @export
 gtfs_add_fares <- function(gtfs,
@@ -146,7 +221,8 @@ gtfs_add_fares <- function(gtfs,
                            trip_type = NULL,
                            user_type = NULL,
                            product_name = NULL,
-                           direction = NULL) {
+                           direction = NULL,
+                           latest = TRUE) {
   netex_list <- netex_filter_fares(netex_list,
                                    trip_type = trip_type,
                                    user_type = user_type,
@@ -156,6 +232,7 @@ gtfs_add_fares <- function(gtfs,
     warning("No NeTEx fare files matched the requested filters; GTFS unchanged.")
     return(gtfs)
   }
+  if (latest) netex_list <- netex_latest_fares(netex_list)
 
   if (fares_version == 1) {
     gtfs_add_fares_v1(gtfs, netex_list)
@@ -189,24 +266,24 @@ gtfs_add_fares <- function(gtfs,
 gtfs_add_fares_v1 <- function(gtfs, netex_list, payment_method = 0L) {
   match_tbl <- netex_match_routes(netex_list, gtfs)
   gtfs_stops <- unique(as.character(gtfs$stops$stop_id))
-  use_idx <- netex_matched_indices(match_tbl)
-  route_by_idx <- match_tbl$route_id[order(match_tbl$idx)]
-  agency_by_route <- stats::setNames(gtfs$routes$agency_id, gtfs$routes$route_id)
+  links <- netex_matched_rows(match_tbl)
+  name_areas <- netex_area_namer()
+  agency_by_route <- stats::setNames(gtfs$routes$agency_id, as.character(gtfs$routes$route_id))
 
   fare_attributes <- list()
   fare_rules <- list()
   zone_map <- list()   # stop_id -> area_id
 
-  for (i in use_idx) {
-    nx <- netex_list[[i]]
+  for (k in seq_len(nrow(links))) {
+    nx <- netex_join_zone_halves(netex_list[[links$idx[k]]])
     m <- nx$meta
-    route_id <- route_by_idx[i]
+    route_id <- links$route_id[k]
     agency_id <- agency_by_route[[route_id]]
 
     # Zone ids (fs@18 ...) are reused between directions for different stop
     # sets, so namespace areas by route AND direction to keep them distinct.
     dtag <- netex_sanitize_id(ifelse(is.na(m$direction), "d", m$direction))
-    area <- function(z) paste0(route_id, "_", dtag, "_", netex_sanitize_id(z))
+    prefix <- paste0(route_id, "_", dtag, "_")
     ptag <- netex_sanitize_id(paste(m$user_type, m$trip_type, sep = "_"))
 
     # One fare per distinct price. Key the fare by route + product + amount, so
@@ -242,12 +319,13 @@ gtfs_add_fares_v1 <- function(gtfs, netex_list, payment_method = 0L) {
       # do not emit fare rules referencing zones with no stop in the feed.
       zm <- unique(netex_zones_norm(nx$zones)[, c("stop_id", "zone_id")])
       zm <- zm[zm$stop_id %in% gtfs_stops, ]
-      zm$area_id <- area(zm$zone_id)
+      area <- name_areas(zm, prefix)
+      zm$area_id <- unname(area[zm$zone_id])
       zone_map[[length(zone_map) + 1]] <- zm[, c("stop_id", "area_id")]
       valid_areas <- unique(zm$area_id)
 
-      fares_i$origin_id <- area(fares_i$from_zone)
-      fares_i$destination_id <- area(fares_i$to_zone)
+      fares_i$origin_id <- unname(area[fares_i$from_zone])
+      fares_i$destination_id <- unname(area[fares_i$to_zone])
       fr <- fares_i[fares_i$origin_id %in% valid_areas &
                       fares_i$destination_id %in% valid_areas, ]
       if (nrow(fr) > 0) {
@@ -273,7 +351,7 @@ gtfs_add_fares_v1 <- function(gtfs, netex_list, payment_method = 0L) {
   # assign zone_id to stops (first assignment wins per stop)
   stops <- data.table::as.data.table(gtfs$stops)
   if (length(zone_map) > 0) {
-    zone_map <- data.table::rbindlist(zone_map, fill = TRUE)
+    zone_map <- unique(data.table::rbindlist(zone_map, fill = TRUE))
     n_conflict <- sum(duplicated(zone_map$stop_id))
     if (n_conflict > 0) {
       warning(n_conflict, " stop(s) belong to different fare zones on different ",
@@ -326,8 +404,8 @@ gtfs_add_fares_v2 <- function(gtfs, netex_list,
                               fare_media_type = 0L) {
   match_tbl <- netex_match_routes(netex_list, gtfs)
   gtfs_stops <- unique(as.character(gtfs$stops$stop_id))
-  use_idx <- netex_matched_indices(match_tbl)
-  route_by_idx <- match_tbl$route_id[order(match_tbl$idx)]
+  links <- netex_matched_rows(match_tbl)
+  name_areas <- netex_area_namer()
 
   areas <- list()
   stop_areas <- list()
@@ -344,15 +422,15 @@ gtfs_add_fares_v2 <- function(gtfs, netex_list,
     fare_media_type = fare_media_type
   )
 
-  for (i in use_idx) {
-    nx <- netex_list[[i]]
+  for (k in seq_len(nrow(links))) {
+    nx <- netex_list[[links$idx[k]]]
     m <- nx$meta
-    route_id <- route_by_idx[i]
+    route_id <- links$route_id[k]
 
     # Zone ids are reused between directions for different stop sets, so
     # namespace areas by route AND direction to keep them distinct.
     dtag <- netex_sanitize_id(ifelse(is.na(m$direction), "d", m$direction))
-    area <- function(z) paste0(route_id, "_", dtag, "_", netex_sanitize_id(z))
+    prefix <- paste0(route_id, "_", dtag, "_")
     network_id <- paste0("net_", route_id)
     rc_id <- netex_sanitize_id(ifelse(is.na(m$user_type), "any", m$user_type))
     ptag <- netex_sanitize_id(paste(m$user_type, m$trip_type, sep = "_"))
@@ -400,14 +478,15 @@ gtfs_add_fares_v2 <- function(gtfs, netex_list,
       # areas + stop areas, restricted to stops present in this GTFS feed
       zn <- unique(netex_zones_norm(nx$zones)[, c("zone_id", "zone_name", "stop_id")])
       zn <- zn[zn$stop_id %in% gtfs_stops, ]
+      area <- name_areas(zn, prefix)
       areas[[length(areas) + 1]] <- unique(data.table::data.table(
-        area_id = area(zn$zone_id), area_name = zn$zone_name))
+        area_id = unname(area[zn$zone_id]), area_name = zn$zone_name))
       stop_areas[[length(stop_areas) + 1]] <- unique(data.table::data.table(
-        area_id = area(zn$zone_id), stop_id = zn$stop_id))
-      valid_areas <- unique(area(zn$zone_id))
+        area_id = unname(area[zn$zone_id]), stop_id = zn$stop_id))
+      valid_areas <- unname(area)
 
-      fares_i$from_area_id <- area(fares_i$from_zone)
-      fares_i$to_area_id <- area(fares_i$to_zone)
+      fares_i$from_area_id <- unname(area[fares_i$from_zone])
+      fares_i$to_area_id <- unname(area[fares_i$to_zone])
       fr <- fares_i[fares_i$from_area_id %in% valid_areas &
                       fares_i$to_area_id %in% valid_areas, ]
       if (nrow(fr) > 0) {
@@ -450,7 +529,9 @@ gtfs_add_fares_v2 <- function(gtfs, netex_list,
 
   gtfs$areas <- rbind_fares(gtfs$areas, areas)
   gtfs$stop_areas <- rbind_fares(gtfs$stop_areas, stop_areas)
-  gtfs$networks <- rbind_fares(gtfs$networks, unique(data.table::rbindlist(networks, fill = TRUE)))
+  networks <- data.table::rbindlist(networks, fill = TRUE)
+  networks <- networks[!duplicated(networks$network_id), ]
+  gtfs$networks <- rbind_fares(gtfs$networks, networks)
   gtfs$route_networks <- rbind_fares(gtfs$route_networks, unique(data.table::rbindlist(route_networks, fill = TRUE)))
   gtfs$rider_categories <- rbind_fares(gtfs$rider_categories, rider_categories)
   gtfs$fare_media <- rbind_fares(gtfs$fare_media, fare_media)

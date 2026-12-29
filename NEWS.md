@@ -23,6 +23,26 @@
 
 ## New features
 
+* Better matching of bus fares to timetables in `netex_match_routes()`:
+    * finds the operator in `agency_noc`, so it works with the GTFS files that
+      the Bus Open Data Service makes. Before, their fares were matched on line
+      number alone and could go to another operator's line;
+    * needs a stop in common, gives fares to every route of a line rather than
+      the first, allows for line numbers written differently, and matches fares
+      published by a sister company or for an operator's whole network;
+    * **a file now has one row for each route it matches**, and the new columns
+      `match_type` and `reason` explain each result.
+* `netex_fares_report()` now counts the fares without a timetable and the
+  timetables without fares, with the reasons, and takes the same filters as
+  `gtfs_add_fares()`.
+* `netex_read_fares()` is more than twice as fast, reads the zone prices in
+  Stagecoach files (which were read as flat fares), and returns every line in a
+  file as `lines`.
+* `gtfs_add_fares()` uses the newest version of each fare (`latest = TRUE`), no
+  longer mixes up zones that share an id, and in GTFS v1 keeps the fares of
+  files that list boarding and alighting zones separately.
+* `netex_filter_fares()` accepts several values, such as
+  `user_type = c("adult", "anyone")`.
 * New `gtfs_deduplicate_copies()` removes one timetable published twice by
   two files. `gtfs_deduplicate()` needs identical times at every stop under
   one operator name, so it misses copies whose publishers interpolate the

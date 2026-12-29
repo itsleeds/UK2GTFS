@@ -34,8 +34,9 @@ extracted (e.g. an operator name), passed to [netex_unzip()].}
 
 \item{exdir}{directory to extract into (default a temp folder).}
 
-\item{report}{logical, print a [netex_fares_report()] summary (default
-`TRUE`).}
+\item{report}{logical, print a [netex_fares_report()] summary of the chosen
+fares, with the number of fares that have no timetable and of timetables
+that have no fares (default `TRUE`).}
 
 \item{trip_type, user_type, product_name, direction}{optional fare-type filters
 passed to [gtfs_add_fares()].}

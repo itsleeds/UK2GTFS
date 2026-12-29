@@ -103,6 +103,23 @@ netex_unzip <- function(path, exdir = tempfile("netex_"), pattern = NULL) {
 }
 
 
+#' Read an XML file without its default namespace
+#'
+#' Same result as [xml2::xml_ns_strip()], but the namespace is taken out of the
+#' text, as removing it from the nodes takes most of the time to read a file.
+#' @param path path to an XML file.
+#' @noRd
+netex_read_xml <- function(path) {
+  bytes <- readBin(path, "raw", file.size(path))
+  text <- tryCatch(rawToChar(bytes), error = function(e) NULL)  # e.g. UTF-16
+  if (is.null(text)) {
+    return(xml2::xml_ns_strip(xml2::read_xml(path)))
+  }
+  text <- gsub("\\sxmlns\\s*=\\s*(\"[^\"]*\"|'[^']*')", "", text, useBytes = TRUE)
+  xml2::read_xml(charToRaw(text))
+}
+
+
 #' Read a single NeTEx fare file
 #'
 #' Parses one BODS NeTEx fare `.xml` file (DfT fxc profile) into a list of
@@ -115,6 +132,9 @@ netex_unzip <- function(path, exdir = tempfile("netex_"), pattern = NULL) {
 #'     \item{meta}{one-row data.table of file / operator / line / product
 #'       attributes (operator NOC, line public code, direction, currency,
 #'       product name & type, trip type, user type, validity dates).}
+#'     \item{lines}{data.table of every line the fares are for
+#'       (`operator_noc`, `line_public_code`). `line_public_code` is `NA` for a
+#'       fare that covers an operator's whole network.}
 #'     \item{stops}{data.table of scheduled stop points (`stop_id` is the ATCO
 #'       code with the `atco:` prefix removed), with name and locality.}
 #'     \item{zones}{long data.table mapping each fare `zone_id` to its member
@@ -126,8 +146,7 @@ netex_unzip <- function(path, exdir = tempfile("netex_"), pattern = NULL) {
 #'   }
 #' @export
 netex_read_fares <- function(path) {
-  xml <- xml2::read_xml(path)
-  xml2::xml_ns_strip(xml)
+  xml <- netex_read_xml(path)
 
   txt <- function(node, xpath) {
     r <- xml2::xml_text(xml2::xml_find_first(node, xpath))
@@ -151,6 +170,33 @@ netex_read_fares <- function(path) {
   if (!is.na(line_name)) {
     if (grepl("Inbound", line_name, ignore.case = TRUE)) direction <- "inbound"
     if (grepl("Outbound", line_name, ignore.case = TRUE)) direction <- "outbound"
+  }
+  # Stagecoach and others only give it in the file name, as _I_ or _O_
+  if (is.na(direction)) {
+    dir_code <- regmatches(basename(path), regexpr("_(I|O|Inbound|Outbound)_", basename(path)))
+    if (length(dir_code) == 1) {
+      direction <- if (grepl("^_I", dir_code)) "inbound" else "outbound"
+    }
+  }
+
+  # Every line the fares are for. Most files have one, network-wide products
+  # can list hundreds, and operator-wide fares list none.
+  all_ops <- xml2::xml_attr(xml2::xml_find_all(xml, ".//ResourceFrame//Operator"), "id")
+  all_ops <- unique(sub("^noc:", "", all_ops[grepl("^noc:", all_ops)]))
+  first_op <- sub("^noc:", "", attrx(operator, "id"))
+  ln <- xml2::xml_find_all(xml, ".//ServiceFrame/lines/Line")
+  if (length(ln) > 0) {
+    line_op <- xml2::xml_attr(xml2::xml_find_first(ln, "./OperatorRef"), "ref")
+    line_op[!grepl("^noc:", line_op)] <- NA_character_
+    line_op <- sub("^noc:", "", line_op)
+    line_op[is.na(line_op)] <- first_op
+    lines <- unique(data.table::data.table(
+      operator_noc = line_op,
+      line_public_code = xml2::xml_text(xml2::xml_find_first(ln, "./PublicCode"))))
+  } else {
+    lines <- data.table::data.table(
+      operator_noc = if (length(all_ops) > 0) all_ops else first_op,
+      line_public_code = NA_character_)
   }
 
   # --- tariff: product / user type / trip type ---------------------------
@@ -234,10 +280,18 @@ netex_read_fares <- function(path) {
     price_group = xml2::xml_attr(
       xml2::xml_find_first(dme, "./priceGroups/PriceGroupRef"), "ref")
   )
-  # Zone-to-same-zone elements sometimes carry no price band; drop them.
-  od <- od[!is.na(od$price_group), ]
-
-  fares <- merge(od, prices, by = "price_group", all.x = TRUE)
+  # Some publishers (Stagecoach) give no price bands, and put the price of each
+  # zone pair in the fare table instead.
+  if (nrow(od) > 0 && all(is.na(od$price_group))) {
+    dmp <- xml2::xml_find_all(xml, ".//DistanceMatrixElementPrice[Amount and DistanceMatrixElementRef]")
+    od$amount <- as.numeric(xml2::xml_text(xml2::xml_find_first(dmp, "./Amount")))[
+      match(od$dme_id, xml2::xml_attr(xml2::xml_find_first(dmp, "./DistanceMatrixElementRef"), "ref"))]
+    fares <- od[!is.na(od$amount) & !is.na(od$from_zone) & !is.na(od$to_zone), ]
+  } else {
+    # Zone-to-same-zone elements sometimes carry no price band; drop them.
+    od <- od[!is.na(od$price_group), ]
+    fares <- merge(od, prices, by = "price_group", all.x = TRUE)
+  }
   data.table::setcolorder(fares, c("from_zone", "to_zone", "price_group", "amount", "dme_id"))
 
   # Flat fares: some files price a whole line as a single amount with no zonal
@@ -263,6 +317,7 @@ netex_read_fares <- function(path) {
 
   list(
     meta = meta,
+    lines = lines,
     stops = stops,
     zones = zones,
     prices = prices,

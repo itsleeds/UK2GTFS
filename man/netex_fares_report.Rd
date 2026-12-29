@@ -4,26 +4,51 @@
 \alias{netex_fares_report}
 \title{Summarise a set of NeTEx fare files (and optionally match to GTFS)}
 \usage{
-netex_fares_report(netex_list, gtfs = NULL)
+netex_fares_report(
+  netex_list,
+  gtfs = NULL,
+  trip_type = NULL,
+  user_type = NULL,
+  product_name = NULL,
+  direction = NULL
+)
 }
 \arguments{
 \item{netex_list}{list of parsed NeTEx fare objects, from
 [netex_read_fares_multiple()].}
 
-\item{gtfs}{optional GTFS object; if supplied, line-to-route match rates are
-included.}
+\item{gtfs}{optional GTFS object; if supplied, the match with the timetable
+is included.}
+
+\item{trip_type, user_type, product_name, direction}{optional filters, as in
+[netex_filter_fares()].}
 }
 \value{
 a list with elements `overview` (named numeric summary),
   `by_product`, `by_trip_type`, `by_user_type` (data.tables of counts) and,
-  when `gtfs` is given, `match` (the [netex_match_routes()] table) and
-  `unmatched` (distinct operator/line pairs with no GTFS route). The list is
-  returned invisibly after printing a short summary.
+  when `gtfs` is given:
+  \describe{
+    \item{match}{the [netex_match_routes()] table.}
+    \item{unmatched}{distinct operator/line pairs with no GTFS route.}
+    \item{fares_without_timetable}{those pairs with the number of `files` and
+      the `reason`. `line_public_code` is `NA` for fares that name no line.}
+    \item{timetables_without_fares}{the GTFS routes with no fares: `route_id`,
+      `operator_noc`, `line`, number of `trips` (where the GTFS has them) and
+      the `reason`.}
+  }
+  The list is returned invisibly after printing a short summary.
 }
 \description{
 Produces a high level report of what is in a collection of NeTEx fare files:
 how many files, operators and lines are covered, the mix of products, trip
 types and passenger types, and how many files describe a usable zonal fare
-triangle. If a GTFS object is supplied it also reports how many lines could
-be matched to a GTFS route (the main scaling bottleneck nationally).
+triangle. If a GTFS object is supplied it also reports, in both directions,
+how well the two fit: the lines with fares but no timetable, and the routes
+with a timetable but no fares, each with the reason.
+}
+\details{
+Choose the fares you will convert with `trip_type`, `user_type` and
+`product_name`, or a route will count as having fares when all it has is, for
+example, a child's ticket. Routes like that are then given the reason "only
+other kinds of fare".
 }

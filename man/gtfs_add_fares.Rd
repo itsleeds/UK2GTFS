@@ -11,7 +11,8 @@ gtfs_add_fares(
   trip_type = NULL,
   user_type = NULL,
   product_name = NULL,
-  direction = NULL
+  direction = NULL,
+  latest = TRUE
 )
 }
 \arguments{
@@ -29,6 +30,10 @@ gtfs_add_fares(
 `fares_version = 1` you should select a single product type (e.g.
 `trip_type = "single", user_type = "adult"`); if several products remain
 they will all be emitted but GTFS v1 cannot distinguish passenger types.}
+
+\item{latest}{logical, where there are several versions of the fares for one
+operator, line, direction and product, use only the one with the latest
+start date? Default `TRUE`.}
 }
 \value{
 the GTFS object with fare tables added.
