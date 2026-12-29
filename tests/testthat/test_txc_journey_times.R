@@ -145,3 +145,13 @@ test_that("trips with no running time at all are counted in a warning", {
   expect_equal(n, 1L)
   expect_silent(UK2GTFS:::warn_instant_trips(st[st$trip_id != "a", ]))
 })
+
+test_that("the count of trips with no running time works on a converted timetable", {
+  # Whole-minute times, as Periods: only the minutes differ, not the seconds
+  st <- data.frame(trip_id = c("a", "a", "b", "b"))
+  st$arrival_time <- lubridate::hms(c("07:00:00", "07:00:00", "08:00:00", "08:05:00"))
+  st$departure_time <- st$arrival_time
+  expect_warning(n <- UK2GTFS:::warn_instant_trips(st), "1 of 2 trips")
+  expect_equal(n, 1L)
+  expect_silent(UK2GTFS:::warn_instant_trips(st[st$trip_id == "b", ]))
+})

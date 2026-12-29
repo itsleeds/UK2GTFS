@@ -170,10 +170,21 @@ apply_vehiclejourney_links <- function(links, VehicleJourneys,
 #'   same time, invisibly
 #' @noRd
 warn_instant_trips <- function(stop_times) {
-  st <- data.table::as.data.table(stop_times[, c("trip_id", "arrival_time", "departure_time")])
-  arrival_time <- departure_time <- NULL # for R CMD check
-  x <- st[, list(n = .N, times = data.table::uniqueN(c(arrival_time, departure_time))), by = "trip_id"]
-  none <- sum(x$n > 1 & x$times == 1)
+  # Times are lubridate Periods here. They must be made plain numbers before
+  # grouping: data.table would split a Period by its seconds alone
+  number <- function(x) {
+    if (lubridate::is.period(x)) lubridate::period_to_seconds(x) else x
+  }
+  times <- c(number(stop_times$arrival_time), number(stop_times$departure_time))
+  times <- match(times, unique(times))
+  n <- nrow(stop_times)
+  st <- data.table::data.table(trip_id = stop_times$trip_id,
+                               arrival = times[seq_len(n)],
+                               departure = times[n + seq_len(n)])
+  arrival <- departure <- NULL # for R CMD check
+  x <- st[, list(n = .N, first = min(arrival, departure),
+                 last = max(arrival, departure)), by = "trip_id"]
+  none <- sum(x$n > 1 & x$first == x$last)
   if (none > 0) {
     warning(none, " of ", nrow(x), " trips (", round(100 * none / nrow(x), 1),
             "%) have the same time at every stop, so no running time. ",
