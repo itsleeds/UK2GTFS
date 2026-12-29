@@ -29,7 +29,13 @@ transxchange_export <- function(obj,
   VehicleJourneys_include <- obj[["DaysOfOperation"]]
   SpecialDaysOperation <- obj[["SpecialDaysOperation"]]
   VehicleJourneys_notes <- obj[["VehicleJourneys_notes"]]
-  #VehicleJourneysTimingLinks <- obj[["VehicleJourneysTimingLinks"]]
+  # Journeys with times of their own get a copy of their pattern with those in
+  timed <- apply_vehiclejourney_links(obj[["VehicleJourneysTimingLinks"]],
+                                      VehicleJourneys, JourneyPatternSections,
+                                      StandardService)
+  VehicleJourneys <- timed$VehicleJourneys
+  JourneyPatternSections <- timed$JourneyPatternSections
+  StandardService <- timed$StandardService
   ServicedOrganisations <- obj[["ServicedOrganisations"]]
 
   # select holidays to use
