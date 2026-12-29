@@ -172,7 +172,10 @@ Warning: Fares without a timetable: 100 of 619 lines, which were not used.
 
 This is from adult singles in the October 2026 fares archive, for the 27
 operators in a Traveline timetable for West Yorkshire. We looked for the 100
-lines in other files, to see which gaps are real:
+lines in other files, to see which gaps are real. The groups differ a little from
+the reasons in the warning, which can only use the timetable it is given: four
+Burnley lines, for example, have most of their stops in this timetable but are
+themselves in the North West file.
 
 | Lines | Example | Where the timetable is |
 |---|---|---|
