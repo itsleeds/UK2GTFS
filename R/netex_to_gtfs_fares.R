@@ -163,6 +163,8 @@ netex_zones_norm <- function(zones) {
 #' @param trip_type,user_type,product_name,direction optional fare-type filters
 #'   passed to [gtfs_add_fares()].
 #' @param operator_wide logical, see [netex_match_routes()].
+#' @param all_fares list of parsed NeTEx fare objects before any were filtered
+#'   out. Only used to say in a warning which routes have other kinds of fare.
 #' @return the GTFS object with fare tables added. The parsed NeTEx list and the
 #'   report are attached as attributes `"netex"` and `"report"` for inspection.
 #' @export
@@ -219,7 +221,10 @@ netex_fares_from_archive <- function(archive,
 #'   start date? Default `TRUE`.
 #' @param operator_wide logical, give singles and returns that name no line to
 #'   the operator's routes? Default `FALSE`, see [netex_match_routes()].
-#' @return the GTFS object with fare tables added.
+#' @return the GTFS object with fare tables added. There is a warning if some of
+#'   the fares have no timetable, and another if some of the routes have no
+#'   fares, each with the reasons. [netex_fares_report()] explains the reasons
+#'   and gives the full lists.
 #' @export
 gtfs_add_fares <- function(gtfs,
                            netex_list,
@@ -230,6 +235,7 @@ gtfs_add_fares <- function(gtfs,
                            direction = NULL,
                            latest = TRUE,
                            operator_wide = FALSE) {
+  all_fares <- netex_list
   netex_list <- netex_filter_fares(netex_list,
                                    trip_type = trip_type,
                                    user_type = user_type,
@@ -242,9 +248,11 @@ gtfs_add_fares <- function(gtfs,
   if (latest) netex_list <- netex_latest_fares(netex_list)
 
   if (fares_version == 1) {
-    gtfs_add_fares_v1(gtfs, netex_list, operator_wide = operator_wide)
+    gtfs_add_fares_v1(gtfs, netex_list, operator_wide = operator_wide,
+                      all_fares = all_fares)
   } else if (fares_version == 2) {
-    gtfs_add_fares_v2(gtfs, netex_list, operator_wide = operator_wide)
+    gtfs_add_fares_v2(gtfs, netex_list, operator_wide = operator_wide,
+                      all_fares = all_fares)
   } else {
     stop("fares_version must be 1 or 2")
   }
@@ -268,14 +276,17 @@ gtfs_add_fares <- function(gtfs,
 #' @param payment_method integer, GTFS `payment_method` (0 = paid on board,
 #'   1 = paid before boarding). Default 0, matching on-board bus ticket sales.
 #' @param operator_wide logical, see [netex_match_routes()].
+#' @param all_fares list of parsed NeTEx fare objects before any were filtered
+#'   out. Only used to say in a warning which routes have other kinds of fare.
 #' @return the GTFS object with `fare_attributes`, `fare_rules` and a
 #'   `stops$zone_id` column added.
 #' @export
 gtfs_add_fares_v1 <- function(gtfs, netex_list, payment_method = 0L,
-                              operator_wide = FALSE) {
+                              operator_wide = FALSE, all_fares = netex_list) {
   match_tbl <- netex_match_routes(netex_list, gtfs, operator_wide = operator_wide)
   gtfs_stops <- unique(as.character(gtfs$stops$stop_id))
   links <- netex_matched_rows(match_tbl)
+  netex_warn_gaps(match_tbl, netex_list, gtfs, all_fares)
   name_areas <- netex_area_namer()
   agency_by_route <- stats::setNames(gtfs$routes$agency_id, as.character(gtfs$routes$route_id))
 
@@ -407,15 +418,18 @@ gtfs_add_fares_v1 <- function(gtfs, netex_list, payment_method = 0L,
 #'   `fare_media`. Defaults describe a cash on-board paper ticket
 #'   (`fare_media_type = 0`).
 #' @param operator_wide logical, see [netex_match_routes()].
+#' @param all_fares list of parsed NeTEx fare objects before any were filtered
+#'   out. Only used to say in a warning which routes have other kinds of fare.
 #' @return the GTFS object with GTFS-Fares-v2 tables added.
 #' @export
 gtfs_add_fares_v2 <- function(gtfs, netex_list,
                               fare_media_name = "cash",
                               fare_media_type = 0L,
-                              operator_wide = FALSE) {
+                              operator_wide = FALSE, all_fares = netex_list) {
   match_tbl <- netex_match_routes(netex_list, gtfs, operator_wide = operator_wide)
   gtfs_stops <- unique(as.character(gtfs$stops$stop_id))
   links <- netex_matched_rows(match_tbl)
+  netex_warn_gaps(match_tbl, netex_list, gtfs, all_fares)
   name_areas <- netex_area_namer()
 
   areas <- list()

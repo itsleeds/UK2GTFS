@@ -43,6 +43,9 @@ that have no fares (default `TRUE`).}
 passed to [gtfs_add_fares()].}
 
 \item{operator_wide}{logical, see [netex_match_routes()].}
+
+\item{all_fares}{list of parsed NeTEx fare objects before any were filtered
+out. Only used to say in a warning which routes have other kinds of fare.}
 }
 \value{
 the GTFS object with fare tables added. The parsed NeTEx list and the

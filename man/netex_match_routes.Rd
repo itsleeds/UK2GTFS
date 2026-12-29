@@ -25,8 +25,9 @@ be in the fares of another operator for a "line and stops" match.}
 \value{
 a data.table with columns `idx` (index into `netex_list`),
   `operator_noc`, `line_public_code`, `route_id`, `matched` (logical),
-  `match_type` and `reason` (why there is no match), and the attributes of
-  the product. A file has one row for each route it matches, so can have
+  `match_type`, `reason` (why there is no match, see [netex_fares_report()]),
+  `other_operator` (who runs the line, where the reason is that another
+  operator does), and the attributes of the product. A file has one row for each route it matches, so can have
   several. A line in a file that matches nothing has one row, with
   `route_id = NA`.
 }

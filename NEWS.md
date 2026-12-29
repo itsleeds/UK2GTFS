@@ -35,7 +35,11 @@
       `match_type` and `reason` explain each result.
 * `netex_fares_report()` now counts the fares without a timetable and the
   timetables without fares, with the reasons, and takes the same filters as
-  `gtfs_add_fares()`.
+  `gtfs_add_fares()`. It says when a line is outside the area of the timetable or
+  has another operator, and lists tickets that might cover a route without fares.
+* `gtfs_add_fares()` now warns about fares without a timetable and timetables
+  without fares, with the reasons and examples. The fares vignette describes the
+  gaps found in the October 2026 data for West Yorkshire.
 * `netex_read_fares()` is more than twice as fast, reads the zone prices in
   Stagecoach files (which were read as flat fares), and returns every line in a
   file as `lines`.

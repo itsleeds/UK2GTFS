@@ -9,7 +9,8 @@ gtfs_add_fares_v2(
   netex_list,
   fare_media_name = "cash",
   fare_media_type = 0L,
-  operator_wide = FALSE
+  operator_wide = FALSE,
+  all_fares = netex_list
 )
 }
 \arguments{
@@ -22,6 +23,9 @@ gtfs_add_fares_v2(
 (`fare_media_type = 0`).}
 
 \item{operator_wide}{logical, see [netex_match_routes()].}
+
+\item{all_fares}{list of parsed NeTEx fare objects before any were filtered
+out. Only used to say in a warning which routes have other kinds of fare.}
 }
 \value{
 the GTFS object with GTFS-Fares-v2 tables added.

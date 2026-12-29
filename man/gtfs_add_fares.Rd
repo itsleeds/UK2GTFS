@@ -40,7 +40,10 @@ start date? Default `TRUE`.}
 the operator's routes? Default `FALSE`, see [netex_match_routes()].}
 }
 \value{
-the GTFS object with fare tables added.
+the GTFS object with fare tables added. There is a warning if some of
+  the fares have no timetable, and another if some of the routes have no
+  fares, each with the reasons. [netex_fares_report()] explains the reasons
+  and gives the full lists.
 }
 \description{
 High level wrapper that filters the supplied NeTEx fare files to the desired
