@@ -122,13 +122,49 @@ netex_filter_fares <- function(netex_list,
 #'   \describe{
 #'     \item{match}{the [netex_match_routes()] table.}
 #'     \item{unmatched}{distinct operator/line pairs with no GTFS route.}
-#'     \item{fares_without_timetable}{those pairs with the number of `files` and
-#'       the `reason`. `line_public_code` is `NA` for fares that name no line.}
+#'     \item{fares_without_timetable}{those pairs with the number of `files`, the
+#'       `reason` and the `other_operator` that runs the line, if one does.
+#'       `line_public_code` is `NA` for fares that name no line.}
 #'     \item{timetables_without_fares}{the GTFS routes with no fares: `route_id`,
-#'       `operator_noc`, `line`, number of `trips` (where the GTFS has them) and
-#'       the `reason`.}
+#'       `operator_noc`, `line`, number of `trips` (where the GTFS has them), the
+#'       `reason`, and `possible_fares`, the operator's singles and returns that
+#'       name no line but cover the stops of the route.}
 #'   }
 #'   The list is returned invisibly after printing a short summary.
+#'
+#' @section Reasons for fares without a timetable:
+#' \describe{
+#'   \item{line is outside the area of the timetable}{Fewer than half of the
+#'     stops in the fares are used in the GTFS. The operator also runs in another
+#'     region, whose timetable you need.}
+#'   \item{another operator runs this line}{The GTFS has the line at the same
+#'     stops, under another operator that has fares of its own. Often the line
+#'     has changed hands and the old fares are still published.}
+#'   \item{line not in the operator's timetable}{The stops are in the GTFS and so
+#'     is the operator, but not the line. It may have ended, be seasonal, or be
+#'     in another region's file or another source of timetables.}
+#'   \item{operator not in the timetable}{As above, but the GTFS has nothing from
+#'     the operator.}
+#'   \item{stops differ from the timetable}{The operator has a line with this
+#'     number, but the two have no stop in common.}
+#'   \item{no prices in the file}{The operator published a file without prices.}
+#'   \item{fare names no line}{See `operator_wide` in [netex_match_routes()].}
+#' }
+#'
+#' @section Reasons for timetables without fares:
+#' \describe{
+#'   \item{operator has no fares files}{Nothing from the operator is in the
+#'     fares.}
+#'   \item{line not in the operator's fares files}{The operator has published
+#'     fares, but not for this line. Common for school buses.}
+#'   \item{only other kinds of fare}{The line has fares, but not of the kind you
+#'     chose, for example only for under 19s.}
+#'   \item{only fares that name no line}{The operator has singles or returns that
+#'     may be valid here, listed in `possible_fares`. Check them before you use
+#'     `operator_wide = TRUE`, as they can be excess fares or donations.}
+#'   \item{fares for this line have no prices}{The operator published a file
+#'     without prices.}
+#' }
 #' @export
 netex_fares_report <- function(netex_list, gtfs = NULL, trip_type = NULL,
                                user_type = NULL, product_name = NULL,
@@ -174,40 +210,13 @@ netex_fares_report <- function(netex_list, gtfs = NULL, trip_type = NULL,
     m <- netex_match_routes(netex_list, gtfs, operator_wide = operator_wide)
     out$match <- m
     key <- paste(m$operator_noc, m$line_public_code)
-    u <- m[!key %in% key[m$matched], ]
     named <- !is.na(m$line_public_code)
-    out$unmatched <- unique(u[, c("operator_noc", "line_public_code")])
-    u <- u[, list(files = length(unique(idx)), reason = reason[1]),
-           by = c("operator_noc", "line_public_code")]
-    data.table::setorder(u, -files)
-    out$fares_without_timetable <- u
-
-    # The other way round: routes with none of these fares
+    out$fares_without_timetable <- netex_fares_left(m)
+    out$unmatched <- out$fares_without_timetable[, c("operator_noc", "line_public_code")]
     r <- netex_gtfs_routes(gtfs)
-    r$trips <- if (is.null(gtfs$trips)) NA_integer_ else
-      tabulate(match(as.character(gtfs$trips$route_id), r$route_id), nrow(r))
     has <- r$route_id %in% m$route_id
-    w <- r[!has, ]
-    all_types <- netex_fare_types(everything)
-    all_lines <- netex_file_lines(everything)
-    all_lines$op_key <- toupper(all_lines$operator_noc)
-    any_fare <- if (length(everything) == length(netex_list)) character() else
-      netex_match_routes(everything, gtfs, operator_wide = operator_wide)$route_id
-    chosen <- netex_file_lines(netex_list)
-    nameless <- m$reason %in% c("fare names no line", "stops differ from the timetable") &
-      is.na(m$line_public_code) & m$trip_type %in% c("single", "return")
-    nameless <- toupper(m$operator_noc[nameless])
-    same_line <- paste(w$op_key, w$line_key) %in%
-      paste(toupper(chosen$operator_noc), netex_line_key(chosen$line))
-    w$reason <- ifelse(!w$op_key %in% all_lines$op_key, "operator has no fares files",
-      ifelse(same_line & !is.na(w$line), "fares for this line number have no stops or prices for it",
-      ifelse(w$route_id %in% any_fare, "only other kinds of fare",
-      ifelse(w$op_key %in% nameless, "only fares that name no line",
-             "line not in the operator's fares files"))))
-    w <- w[order(-w$trips), ]
-    out$timetables_without_fares <- data.table::data.table(
-      route_id = w$route_id, operator_noc = w$noc, line = w$line,
-      trips = w$trips, reason = w$reason)
+    trips <- netex_route_trips(gtfs, r)
+    out$timetables_without_fares <- netex_routes_left(m, netex_list, gtfs, everything)
 
     matched_key <- unique(key[m$matched & named])
     overview["lines_matched"] <- length(matched_key)
@@ -216,7 +225,7 @@ netex_fares_report <- function(netex_list, gtfs = NULL, trip_type = NULL,
     overview["routes_with_fares"] <- sum(has)
     overview["routes_without_fares"] <- sum(!has)
     if (!is.null(gtfs$trips)) {
-      overview["trips_with_fares_percent"] <- round(100 * sum(r$trips[has]) / max(sum(r$trips), 1), 1)
+      overview["trips_with_fares_percent"] <- round(100 * sum(trips[has]) / max(sum(trips), 1), 1)
     }
     out$overview <- overview
   }
@@ -243,6 +252,144 @@ netex_fares_report <- function(netex_list, gtfs = NULL, trip_type = NULL,
     reasons(out$timetables_without_fares)
   }
   invisible(out)
+}
+
+
+#' Lines with fares but no timetable
+#' @param m output of [netex_match_routes()].
+#' @return data.table, one row for each operator and line with no route.
+#' @noRd
+netex_fares_left <- function(m) {
+  key <- paste(m$operator_noc, m$line_public_code)
+  u <- m[!key %in% key[m$matched], ]
+  # A line can have a file with no prices among others that do have them
+  u <- u[order(u$reason == "no prices in the file"), ]
+  u <- u[, list(files = length(unique(idx)), reason = reason[1],
+                other_operator = other_operator[1]),
+         by = c("operator_noc", "line_public_code")]
+  u[order(-u$files), ]
+}
+
+
+#' Number of trips on each route
+#' @param gtfs a GTFS object.
+#' @param routes output of `netex_gtfs_routes()`.
+#' @noRd
+netex_route_trips <- function(gtfs, routes) {
+  if (is.null(gtfs$trips)) return(rep(NA_integer_, nrow(routes)))
+  tabulate(match(as.character(gtfs$trips$route_id), routes$route_id), nrow(routes))
+}
+
+
+#' Routes with a timetable but no fares
+#'
+#' @param m output of [netex_match_routes()] for `netex_list`.
+#' @param netex_list the chosen fares.
+#' @param gtfs a GTFS object.
+#' @param everything the fares before any were filtered out, to tell a line with
+#'   only other kinds of fare from one with none.
+#' @return data.table, one row for each route that is not in `m`.
+#' @noRd
+netex_routes_left <- function(m, netex_list, gtfs, everything = netex_list) {
+  r <- netex_gtfs_routes(gtfs)
+  r$trips <- netex_route_trips(gtfs, r)
+  w <- r[!r$route_id %in% m$route_id, ]
+  on_route <- netex_route_stops(gtfs)
+
+  # Files of the operator that could be for these routes, if the stops agree
+  candidates <- function(x, wanted, by) {
+    ll <- netex_file_lines(x)
+    ll$op_key <- toupper(ll$operator_noc)
+    ll$line_key <- netex_line_key(ll$line)
+    p <- merge(unique(ll[wanted(ll), c("idx", by), with = FALSE]),
+               w[, c("route_id", by), with = FALSE], by = by, allow.cartesian = TRUE)
+    ids <- sort(unique(p$idx))
+    p$share <- netex_share_of_route(
+      data.table::data.table(idx = match(p$idx, ids), route_id = p$route_id),
+      on_route, netex_file_stops(x[ids]))
+    p
+  }
+  same_line <- function(x) {
+    p <- candidates(x, function(ll) !is.na(ll$line) & nzchar(ll$line_key),
+                    c("op_key", "line_key"))
+    p$route_id[is.na(p$share) | p$share > 0]
+  }
+  chosen <- same_line(netex_list)
+  other <- if (length(everything) == length(netex_list)) character() else same_line(everything)
+
+  # Tickets for the whole network that would fit
+  types <- netex_fare_types(netex_list)
+  p <- candidates(netex_list, function(ll) {
+    is.na(ll$line) & types$trip_type[ll$idx] %in% c("single", "return") &
+      !is.na(types$n_prices[ll$idx]) & types$n_prices[ll$idx] > 0
+  }, "op_key")
+  p <- p[is.na(p$share) | p$share >= 0.9, ]
+  price <- vapply(netex_list[p$idx], function(x) {
+    paste(format(range(x$fares$amount), nsmall = 2, trim = TRUE)[
+      seq_len(min(2, length(unique(x$fares$amount))))], collapse = " to ")
+  }, character(1))
+  p$ticket <- paste0(types$product_name[p$idx], " (", price, ")")
+  p <- p[, list(ticket = paste(sort(unique(ticket)), collapse = "; ")), by = "route_id"]
+  w$possible_fares <- p$ticket[match(w$route_id, p$route_id)]
+
+  w$reason <- ifelse(!w$op_key %in% toupper(netex_file_lines(everything)$operator_noc),
+                     "operator has no fares files",
+    ifelse(w$route_id %in% chosen, "fares for this line have no prices",
+    ifelse(w$route_id %in% other, "only other kinds of fare",
+    ifelse(!is.na(w$possible_fares), "only fares that name no line",
+           "line not in the operator's fares files"))))
+  w <- w[order(-w$trips), ]
+  data.table::data.table(route_id = w$route_id, operator_noc = w$noc, line = w$line,
+                         trips = w$trips, reason = w$reason,
+                         possible_fares = w$possible_fares)
+}
+
+
+#' Warn about fares with no timetable and timetables with no fares
+#'
+#' One warning for each side, with the number for each reason and some examples.
+#' @param m,netex_list,gtfs,everything see `netex_routes_left()`.
+#' @noRd
+netex_warn_gaps <- function(m, netex_list, gtfs, everything = netex_list) {
+  why <- function(reason, example) {
+    n <- sort(table(reason), decreasing = TRUE)
+    paste(vapply(names(n), function(i) {
+      e <- unique(example[reason == i])
+      paste0("  ", n[[i]], ": ", i, " (", paste(utils::head(e, 3), collapse = ", "),
+             if (length(e) > 3) ", ...", ")")
+    }, character(1)), collapse = "\n")
+  }
+  advice <- function(x, reasons) {
+    hint <- c(
+      "line is outside the area of the timetable" =
+        "Add the timetable of the next region to use the fares of lines outside the area.",
+      "another operator runs this line" =
+        "Fares of another operator are only used if the route has none of its own.",
+      "only fares that name no line" =
+        "Column 'possible_fares' of the report lists tickets that may be valid, to check.")
+    paste0("\n", c(hint[names(hint) %in% reasons],
+                   paste0("See '", x, "' in netex_fares_report() for the full list.")),
+           collapse = "")
+  }
+
+  f <- netex_fares_left(m)
+  f <- f[!is.na(f$line_public_code), ]
+  if (nrow(f) > 0) {
+    n_lines <- nrow(unique(m[!is.na(m$line_public_code), c("operator_noc", "line_public_code")]))
+    warning("Fares without a timetable: ", nrow(f), " of ", n_lines,
+            " lines, which were not used.\n",
+            why(f$reason, paste(f$operator_noc, f$line_public_code)),
+            advice("fares_without_timetable", f$reason), call. = FALSE)
+  }
+  w <- netex_routes_left(m, netex_list, gtfs, everything)
+  if (nrow(w) > 0) {
+    n_trips <- if (is.null(gtfs$trips)) 0 else nrow(gtfs$trips)
+    warning("Timetables without fares: ", nrow(w), " of ", nrow(gtfs$routes), " routes",
+            if (n_trips > 0) paste0(" (", round(100 * sum(w$trips) / n_trips, 1), "% of trips)"),
+            ".\n", why(w$reason, paste(w$operator_noc, w$line)),
+            advice("timetables_without_fares", w$reason), call. = FALSE)
+  }
+  invisible(NULL)
 }
 
 
@@ -315,6 +462,46 @@ netex_route_stops <- function(gtfs) {
 }
 
 
+#' Stops in the fares of each NeTEx file
+#' @param netex_list list of parsed NeTEx fare objects.
+#' @return data.table of `idx` and `stop_id`.
+#' @noRd
+netex_file_stops <- function(netex_list) {
+  out <- data.table::rbindlist(lapply(unname(netex_list), function(x) {
+    s <- x$zones$stop_id
+    if (length(s) == 0) s <- x$stops$stop_id
+    list(stop_id = unique(as.character(s)))
+  }), idcol = "idx")
+  if (nrow(out) == 0) {
+    out <- data.table::data.table(idx = integer(), stop_id = character())
+  }
+  out
+}
+
+
+#' Share of the stops on a route that are in the fares of a file
+#' @param m data.table with `idx` and `route_id`, the pairs to compare.
+#' @param on_route output of `netex_route_stops()`.
+#' @param in_file output of `netex_file_stops()`.
+#' @return a number from 0 to 1 for each row of `m`, or `NA` where the GTFS or
+#'   the file lists no stops.
+#' @noRd
+netex_share_of_route <- function(m, on_route, in_file) {
+  if (is.null(on_route) || nrow(m) == 0) return(rep(NA_real_, nrow(m)))
+  p <- unique(m[, c("idx", "route_id")])
+  s <- on_route[p, on = "route_id", allow.cartesian = TRUE, nomatch = NULL]
+  n_stops <- s[, .N, by = c("idx", "route_id")]
+  s <- s[in_file, on = c("idx", "stop_id"), nomatch = NULL]
+  s <- s[, .N, by = c("idx", "route_id")]
+  key <- paste(m$idx, m$route_id)
+  n <- s$N[match(key, paste(s$idx, s$route_id))]
+  n[is.na(n)] <- 0L
+  out <- n / n_stops$N[match(key, paste(n_stops$idx, n_stops$route_id))]
+  out[!m$idx %in% in_file$idx] <- NA_real_
+  out
+}
+
+
 #' Match NeTEx fare lines to GTFS routes
 #'
 #' Joins each parsed NeTEx fare object to the routes it gives fares for. NeTEx
@@ -354,8 +541,9 @@ netex_route_stops <- function(gtfs) {
 #'   be in the fares of another operator for a "line and stops" match.
 #' @return a data.table with columns `idx` (index into `netex_list`),
 #'   `operator_noc`, `line_public_code`, `route_id`, `matched` (logical),
-#'   `match_type` and `reason` (why there is no match), and the attributes of
-#'   the product. A file has one row for each route it matches, so can have
+#'   `match_type`, `reason` (why there is no match, see [netex_fares_report()]),
+#'   `other_operator` (who runs the line, where the reason is that another
+#'   operator does), and the attributes of the product. A file has one row for each route it matches, so can have
 #'   several. A line in a file that matches nothing has one row, with
 #'   `route_id = NA`.
 #' @export
@@ -374,29 +562,8 @@ netex_match_routes <- function(netex_list, gtfs, operator_wide = FALSE,
   priced <- !is.na(types$n_prices) & types$n_prices > 0
   use <- ll[priced[ll$idx], ]
 
-  # Stops in the fares of each file
-  in_file <- data.table::rbindlist(lapply(unname(netex_list), function(x) {
-    s <- x$zones$stop_id
-    if (length(s) == 0) s <- x$stops$stop_id
-    list(stop_id = unique(as.character(s)))
-  }), idcol = "idx")
-  if (nrow(in_file) == 0) {
-    in_file <- data.table::data.table(idx = integer(), stop_id = character())
-  }
-
-  # Share of the stops on a route that are in a file. NA where it can't be told.
-  share_of_route <- function(m) {
-    if (is.null(on_route) || nrow(m) == 0) return(rep(NA_real_, nrow(m)))
-    p <- unique(m[, c("idx", "route_id")])
-    s <- on_route[p, on = "route_id", allow.cartesian = TRUE, nomatch = NULL]
-    s <- s[in_file, on = c("idx", "stop_id"), nomatch = NULL]
-    s <- s[, .N, by = c("idx", "route_id")]
-    n <- s$N[match(paste(m$idx, m$route_id), paste(s$idx, s$route_id))]
-    n[is.na(n)] <- 0L
-    out <- n / n_route$N[match(m$route_id, n_route$route_id)]
-    out[!m$idx %in% in_file$idx] <- NA_real_
-    out
-  }
+  in_file <- netex_file_stops(netex_list)
+  share_of_route <- function(m) netex_share_of_route(m, on_route, in_file)
   cols <- c("row", "idx", "route_id")
   link <- function(x, by_x, by_r) {
     m <- merge(x, routes[, unique(c("route_id", by_r)), with = FALSE],
@@ -474,12 +641,44 @@ netex_match_routes <- function(netex_list, gtfs, operator_wide = FALSE,
   got <- got[!duplicated(got[, c("row", "route_id")]), ]
 
   none <- ll[!ll$row %in% got$row, ]
+  # For the lines left over, look at the stops of all the operator's files for
+  # the line: does another operator run it, or is it outside the timetable?
+  none$other_operator <- NA_character_
+  outside <- rep(FALSE, nrow(none))
+  look <- none[!is.na(none$line) & priced[none$idx], ]
+  if (!is.null(on_route) && nrow(look) > 0) {
+    s <- merge(look[, c("idx", "op_key", "line_key")], in_file, by = "idx",
+               allow.cartesian = TRUE)
+    s <- unique(s[, c("op_key", "line_key", "stop_id")])
+    known <- s[, list(share = mean(stop_id %in% on_route$stop_id)),
+               by = c("op_key", "line_key")]
+    none_key <- paste(none$op_key, none$line_key)
+    outside <- none_key %in% paste(known$op_key, known$line_key)[known$share < 0.5]
+
+    p <- merge(unique(s[, c("op_key", "line_key")]),
+               routes[!is.na(routes$line) & nzchar(routes$line_key),
+                      c("route_id", "line_key", "op_key", "noc")],
+               by = "line_key", allow.cartesian = TRUE, suffixes = c("", "_route"))
+    p <- p[p$op_key != p$op_key_route | is.na(p$op_key_route), ]
+    if (nrow(p) > 0) {
+      h <- merge(p, on_route, by = "route_id", allow.cartesian = TRUE)
+      h <- h[s, on = c("op_key", "line_key", "stop_id"), nomatch = NULL]
+      h <- h[, .N, by = c("route_id", "op_key", "line_key", "noc")]
+      h$share <- h$N / n_route$N[match(h$route_id, n_route$route_id)]
+      h <- h[h$share >= min_overlap & h$N > 1, ]
+      h <- h[order(-h$share), ]
+      none$other_operator <- h$noc[match(none_key, paste(h$op_key, h$line_key))]
+      none$other_operator[is.na(none$line) | !priced[none$idx]] <- NA_character_
+    }
+  }
   none$reason <- ifelse(!priced[none$idx], "no prices in the file",
+    ifelse(!is.na(none$other_operator), "another operator runs this line",
+    ifelse(outside, "line is outside the area of the timetable",
     ifelse(!none$op_key %in% routes$op_key, "operator not in the timetable",
     ifelse(none$row %in% far, "stops differ from the timetable",
     ifelse(!is.na(none$line), "line not in the operator's timetable",
     ifelse(none$row %in% whole$row & operator_wide, "lines have their own fares",
-           "fare names no line")))))
+           "fare names no line")))))))
 
   row <- c(got$row, none$row)
   t <- types[ll$idx[row], ]
@@ -493,7 +692,8 @@ netex_match_routes <- function(netex_list, gtfs, operator_wide = FALSE,
     user_type = t$user_type,
     route_id = c(got$route_id, rep(NA_character_, nrow(none))),
     match_type = c(types_of[got$how], rep(NA_character_, nrow(none))),
-    reason = c(rep(NA_character_, nrow(got)), none$reason))
+    reason = c(rep(NA_character_, nrow(got)), none$reason),
+    other_operator = c(rep(NA_character_, nrow(got)), none$other_operator))
   out$matched <- !is.na(out$route_id)
   out[order(out$idx), ]
 }

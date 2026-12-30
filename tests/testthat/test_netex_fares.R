@@ -389,10 +389,13 @@ test_that("fares are matched by operator code and stops, not line number alone",
   # an operator that isn't in the timetable doesn't take another's line
   m <- netex_match_routes(list(make_fares("QQQQ", "5", c("Q1", "Q2"))), gtfs)
   expect_false(m$matched)
+  expect_equal(m$reason, "line is outside the area of the timetable")
+  m <- netex_match_routes(list(make_fares("QQQQ", "5", c("C1", "C2"))), gtfs)
+  expect_false(m$matched)
   expect_equal(m$reason, "operator not in the timetable")
 
   # the right operator and number, but in another town
-  m <- netex_match_routes(list(make_fares("AAAA", "5", c("Q1", "Q2"))), gtfs)
+  m <- netex_match_routes(list(make_fares("AAAA", "5", c("D1", "D2"))), gtfs)
   expect_false(m$matched)
   expect_equal(m$reason, "stops differ from the timetable")
 })
@@ -421,6 +424,8 @@ test_that("fares under a sister company's code match on line and stops", {
   own <- make_fares("BBBB", "X98", c("D1", "D2"))
   m <- netex_match_routes(c(both, list(own)), gtfs)
   expect_equal(m$matched, c(FALSE, FALSE, TRUE))
+  expect_equal(m$reason[1], "another operator runs this line")
+  expect_equal(m$other_operator, c("BBBB", "BBBB", NA))
 })
 
 test_that("singles for a whole operator go to lines without their own", {
@@ -454,24 +459,71 @@ test_that("files with the same name keep their own matches", {
 test_that("the report counts fares and timetables that have no partner", {
   nx <- list(make_fares("AAAA", "5", c("A1", "A2")),
              make_fares("AAAA", "99", c("A1", "A2")),
-             make_fares("QQQQ", "7", c("Q1", "Q2")),
+             make_fares("QQQQ", "7", c("Z1", "Z2")),
+             make_fares("QQQQ", "8", c("Q1", "Q2", "Z1")),
              make_fares("BBBB", "61", c("C1", "C2"), user = "child"))
   expect_message(r <- netex_fares_report(nx, make_link_gtfs(), user_type = "adult"),
                  "timetables without fares: 4 / 5")
   o <- r$overview
-  expect_equal(unname(o[c("lines_matched", "lines_unmatched")]), c(1, 2))
+  expect_equal(unname(o[c("lines_matched", "lines_unmatched")]), c(1, 3))
   expect_equal(unname(o[c("routes", "routes_with_fares", "routes_without_fares")]), c(5, 1, 4))
   expect_equal(unname(o["trips_with_fares_percent"]), 33.3)
 
   f <- r$fares_without_timetable
   expect_equal(f$reason[f$line_public_code == "99"], "line not in the operator's timetable")
   expect_equal(f$reason[f$line_public_code == "7"], "operator not in the timetable")
+  expect_equal(f$reason[f$line_public_code == "8"], "line is outside the area of the timetable")
 
   w <- r$timetables_without_fares
   why <- stats::setNames(w$reason, w$route_id)
   expect_equal(why[["r3"]], "only other kinds of fare")
   expect_equal(why[["r4"]], "line not in the operator's fares files")
   expect_equal(why[["r5"]], "operator has no fares files")
+})
+
+test_that("the report names tickets that might cover a route with no fares", {
+  whole <- make_fares("BBBB", NA_character_, c("C1", "C2", "D1"))
+  whole$fares <- rbind(whole$fares, whole$fares)
+  whole$fares$amount <- c(1.5, 2)
+  no_price <- make_fares("AAAA", "5", c("A1", "A2"))
+  no_price$fares <- no_price$fares[0, ]
+  r <- suppressMessages(netex_fares_report(list(whole, no_price), make_link_gtfs()))
+  w <- r$timetables_without_fares
+  why <- stats::setNames(w$reason, w$route_id)
+  maybe <- stats::setNames(w$possible_fares, w$route_id)
+  expect_equal(why[["r3"]], "only fares that name no line")
+  expect_equal(maybe[["r3"]], "adult single (1.50 to 2.00)")
+  # it covers only one of the four stops
+  expect_equal(why[["r4"]], "line not in the operator's fares files")
+  expect_true(is.na(maybe[["r4"]]))
+  expect_equal(why[["r1"]], "fares for this line have no prices")
+  # the same number, but nowhere near those stops
+  expect_equal(why[["r2"]], "line not in the operator's fares files")
+})
+
+test_that("adding fares warns about what is missing, and why", {
+  gtfs <- make_link_gtfs()
+  nx <- list(make_fares("AAAA", "5", c("A1", "B1")),
+             make_fares("AAAA", "99", c("A1", "A2")),
+             make_fares("QQQQ", "8", c("Q1", "Q2")),
+             make_fares("BBBB", "61", c("C1", "C2"), user = "child"))
+  for (v in 1:2) {
+    w <- testthat::capture_warnings(
+      out <- gtfs_add_fares(gtfs, nx, fares_version = v, user_type = "adult"))
+    w <- grep("without", w, value = TRUE)   # v1 also warns about shared stops
+    expect_length(w, 2)
+    expect_match(w[1], "Fares without a timetable: 2 of 3 lines", fixed = TRUE)
+    expect_match(w[1], "1: line is outside the area of the timetable (QQQQ 8)", fixed = TRUE)
+    expect_match(w[1], "Add the timetable of the next region", fixed = TRUE)
+    expect_match(w[2], "Timetables without fares: 3 of 5 routes (50% of trips)", fixed = TRUE)
+    expect_match(w[2], "1: only other kinds of fare (BBBB 61)", fixed = TRUE)
+    expect_match(w[2], "1: operator has no fares files (CCCC 5)", fixed = TRUE)
+  }
+
+  # nothing to say when everything has a partner
+  gtfs$routes <- gtfs$routes[1:2, ]
+  gtfs$trips <- gtfs$trips[route_id %in% c("r1", "r2")]
+  expect_no_warning(gtfs_add_fares(gtfs, nx[1], fares_version = 2))
 })
 
 test_that("prices given for each zone pair in the fare table are read", {
@@ -500,7 +552,7 @@ test_that("one zone id used for different stops gives two areas", {
   nx <- list(make_fares("AAAA", "5", c("A1", "A2"), file = "a"),
              make_fares("AAAA", "5", c("A2", "A3"), amount = 3, file = "b"))
   nx[[2]]$meta$line_private_code <- "5A"
-  out <- gtfs_add_fares(gtfs, nx, fares_version = 2)
+  out <- suppressWarnings(gtfs_add_fares(gtfs, nx, fares_version = 2))
   a <- out$stop_areas
   expect_equal(max(table(a$area_id)), 1)
   dear <- out$fare_leg_rules[grepl("_3$", out$fare_leg_rules$fare_product_id), ]
@@ -512,8 +564,12 @@ test_that("the newest version of a file is used", {
   gtfs <- make_link_gtfs()
   nx <- list(make_fares("AAAA", "5", c("A1", "A2"), amount = 2),
              make_fares("AAAA", "5", c("A1", "A2"), amount = 2.5, from = "2026-09-01"))
-  expect_equal(gtfs_add_fares(gtfs, nx)$fare_attributes$price, 2.5)
-  expect_setequal(gtfs_add_fares(gtfs, nx, latest = FALSE)$fare_attributes$price, c(2, 2.5))
+  suppressWarnings({
+    newest <- gtfs_add_fares(gtfs, nx)
+    all <- gtfs_add_fares(gtfs, nx, latest = FALSE)
+  })
+  expect_equal(newest$fare_attributes$price, 2.5)
+  expect_setequal(all$fare_attributes$price, c(2, 2.5))
 })
 
 test_that("GTFS v1 keeps fares from files with boarding and alighting zones", {
@@ -523,7 +579,7 @@ test_that("GTFS v1 keeps fares from files with boarding and alighting zones", {
                    transform(x$zones, zone_id = paste0(zone_id, "@alighting")))
   x$fares$from_zone <- "fs@1@boarding"
   x$fares$to_zone <- "fs@2@alighting"
-  out <- gtfs_add_fares(gtfs, list(x))
+  out <- suppressWarnings(gtfs_add_fares(gtfs, list(x)))
   expect_equal(nrow(out$fare_rules), 1)
   expect_true(all(c(out$fare_rules$origin_id, out$fare_rules$destination_id) %in% out$stops$zone_id))
 })

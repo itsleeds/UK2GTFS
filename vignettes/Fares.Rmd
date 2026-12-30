@@ -157,6 +157,55 @@ you built. National fares against a regional GTFS leave most fares without a
 timetable, which is expected. Download both at about the same time, as lines
 and their numbers change.
 
+### Fares and timetables that have no partner
+
+`gtfs_add_fares()` gives one warning for each side, with the reasons and some
+examples, and the help page of `netex_fares_report()` explains each reason:
+
+```
+Warning: Fares without a timetable: 100 of 619 lines, which were not used.
+  73: line is outside the area of the timetable (BPTR X43, BPTR M2, LNUD 22, ...)
+  18: line not in the operator's timetable (BPTR M6, BPTR M5, BPTR M3, ...)
+  8: another operator runs this line (FBRA 619, FBRA 616, FBRA 615, ...)
+  1: no prices in the file (DDIS 809H)
+```
+
+This is from adult singles in the October 2026 fares archive, for the 27
+operators in a Traveline timetable for West Yorkshire. We looked for the 100
+lines in other files, to see which gaps are real. The groups differ a little from
+the reasons in the warning, which can only use the timetable it is given: four
+Burnley lines, for example, have most of their stops in this timetable but are
+themselves in the North West file.
+
+| Lines | Example | Where the timetable is |
+|---|---|---|
+| 73 | Burnley (BPTR), Blackburn (LNUD), Stagecoach in Chesterfield (SYRK) | The Traveline files for the North West and East Midlands. Convert those regions too |
+| 9 | First Bradford 619, York Pullman 213 | Same line and stops under another operator. For 8 of them the route already has that operator's own fares. For the other, 940, the operator (HGCT) was not in this timetable |
+| 9 | Team Pennine KM1, Keighley 440, Arriva 64 | Missing or out of date in Traveline, but current in the Bus Open Data Service timetables |
+| 3 | Globe 39 and 198, Stott's 389 | Only old versions, in the Bus Open Data Service timetables |
+| 6 | York and Country M4 and M31, First Leeds R66 | Not found in any of the files we checked |
+
+The 57 routes without fares, with 1.3% of the trips, are mostly real gaps in the
+published data. No file in the archive has an adult single for any of these lines:
+
+| Routes | Example | What is published |
+|---|---|---|
+| 6 | Leeds Park & Ride PR1 and PR3 (FLDS), over 60% of these trips | Day passes, which name the line only in the title of the product |
+| 4 | Halifax PH1, PH2 and PH6 (HCTY), Harrogate 727H (HRGT) | Fares for under 19s |
+| 47 | School buses, and lines such as GAWY 61 and DDIS 82 | Nothing for the line |
+
+A few of these may be covered by a ticket for the operator's whole network, such
+as the £2.50 "Adult Sgl Pass" for lines AL2 to AL5 and AL7 (LNGS). The report lists them
+in `possible_fares` rather than using them, because the data does not say which
+lines they are valid on, and a £1 "Donate" ticket looks just the same. If you
+know that one is right, add it by name:
+
+```{r operatorwide}
+gtfs <- gtfs_add_fares(gtfs, netex_filter_fares(netex, operator_noc = "LNGS"),
+                       fares_version = 2, product_name = "^Adult Sgl",
+                       operator_wide = TRUE)
+```
+
 ### What the national archive looks like
 
 Reading the whole GB Bus Open Data Service fares archive (July 2026) gives a
@@ -309,9 +358,9 @@ few seconds.
 
 The matching step (`netex_match_routes()`) is vectorised and handles tens of
 thousands of routes without a per-file loop. The conversion step
-(`gtfs_add_fares_*()`) runs single-core but is fast, and it silently skips files
-whose line does not match any route (reporting the count once) so that running a
-national fares archive against a regional GTFS does not flood the log.
+(`gtfs_add_fares_*()`) runs single-core but is fast. Files whose line
+does not match any route are counted in one warning, so that running a national
+fares archive against a regional GTFS does not flood the log.
 
 `transxchange2gtfs()` has its own `ncores` argument for building the timetable
 feed in parallel.

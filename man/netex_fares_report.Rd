@@ -34,11 +34,13 @@ a list with elements `overview` (named numeric summary),
   \describe{
     \item{match}{the [netex_match_routes()] table.}
     \item{unmatched}{distinct operator/line pairs with no GTFS route.}
-    \item{fares_without_timetable}{those pairs with the number of `files` and
-      the `reason`. `line_public_code` is `NA` for fares that name no line.}
+    \item{fares_without_timetable}{those pairs with the number of `files`, the
+      `reason` and the `other_operator` that runs the line, if one does.
+      `line_public_code` is `NA` for fares that name no line.}
     \item{timetables_without_fares}{the GTFS routes with no fares: `route_id`,
-      `operator_noc`, `line`, number of `trips` (where the GTFS has them) and
-      the `reason`.}
+      `operator_noc`, `line`, number of `trips` (where the GTFS has them), the
+      `reason`, and `possible_fares`, the operator's singles and returns that
+      name no line but cover the stops of the route.}
   }
   The list is returned invisibly after printing a short summary.
 }
@@ -55,4 +57,41 @@ Choose the fares you will convert with `trip_type`, `user_type` and
 `product_name`, or a route will count as having fares when all it has is, for
 example, a child's ticket. Routes like that are then given the reason "only
 other kinds of fare".
+}
+\section{Reasons for fares without a timetable}{
+
+\describe{
+  \item{line is outside the area of the timetable}{Fewer than half of the
+    stops in the fares are used in the GTFS. The operator also runs in another
+    region, whose timetable you need.}
+  \item{another operator runs this line}{The GTFS has the line at the same
+    stops, under another operator that has fares of its own. Often the line
+    has changed hands and the old fares are still published.}
+  \item{line not in the operator's timetable}{The stops are in the GTFS and so
+    is the operator, but not the line. It may have ended, be seasonal, or be
+    in another region's file or another source of timetables.}
+  \item{operator not in the timetable}{As above, but the GTFS has nothing from
+    the operator.}
+  \item{stops differ from the timetable}{The operator has a line with this
+    number, but the two have no stop in common.}
+  \item{no prices in the file}{The operator published a file without prices.}
+  \item{fare names no line}{See `operator_wide` in [netex_match_routes()].}
+}
+}
+
+\section{Reasons for timetables without fares}{
+
+\describe{
+  \item{operator has no fares files}{Nothing from the operator is in the
+    fares.}
+  \item{line not in the operator's fares files}{The operator has published
+    fares, but not for this line. Common for school buses.}
+  \item{only other kinds of fare}{The line has fares, but not of the kind you
+    chose, for example only for under 19s.}
+  \item{only fares that name no line}{The operator has singles or returns that
+    may be valid here, listed in `possible_fares`. Check them before you use
+    `operator_wide = TRUE`, as they can be excess fares or donations.}
+  \item{fares for this line have no prices}{The operator published a file
+    without prices.}
+}
 }

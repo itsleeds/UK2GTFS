@@ -1,5 +1,6 @@
 # Fix for no variable bindings when using dplyr
 utils::globalVariables(c(
+  "other_operator", "ticket",
   "trip_id", "dept", "stop_sequence",
   "arvfinal", "tiplocs", "atoc_agency", "calendar_dates",
   "activity_codes", "rowID", "trips", "minute",
