@@ -78,6 +78,13 @@
   returns a `"filter_report"` attribute: the decision, rule, reason and
   successor for every file.
 
+### Bug fixes
+
+- [`atoc2gtfs()`](https://itsleeds.github.io/UK2GTFS/reference/atoc2gtfs.md)
+  no longer runs a cancelled train when the same train also has overlays
+  on other dates. The rows that fill the gaps between overlays lost the
+  train’s original UID, so its cancellations had nothing to match.
+
 ## UK2GTFS 0.4.1
 
 ### New features

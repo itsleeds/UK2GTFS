@@ -55,6 +55,11 @@
 <li>
 <code><a href="../reference/txc_filter_files.html">txc_filter_files()</a></code> returns a <code>"filter_report"</code> attribute: the decision, rule, reason and successor for every file.</li>
 </ul></div>
+<div class="section level3">
+<h3 id="bug-fixes-0-4-2">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-0-4-2"></a></h3>
+<ul><li>
+<code><a href="../reference/atoc2gtfs.html">atoc2gtfs()</a></code> no longer runs a cancelled train when the same train also has overlays on other dates. The rows that fill the gaps between overlays lost the train’s original UID, so its cancellations had nothing to match.</li>
+</ul></div>
 </div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.4.1" id="uk2gtfs-041">UK2GTFS 0.4.1<a class="anchor" aria-label="anchor" href="#uk2gtfs-041"></a></h2>
