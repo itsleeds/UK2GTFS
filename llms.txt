@@ -171,6 +171,12 @@ Please report failed conversions as GitHub
   : Add GTFS-Fares-v2 tables from NeTEx
 - [`gtfs_add_railfares()`](https://itsleeds.github.io/UK2GTFS/reference/gtfs_add_railfares.md)
   : Add National Rail fares to a rail GTFS object
+- [`gtfs_add_tfl_fares()`](https://itsleeds.github.io/UK2GTFS/reference/gtfs_add_tfl_fares.md)
+  : Add Transport for London bus and tram fares to a GTFS object
+- [`gtfs_add_tfl_rail_fares()`](https://itsleeds.github.io/UK2GTFS/reference/gtfs_add_tfl_rail_fares.md)
+  : Add London Underground, DLR, Overground and Elizabeth line fares
+- [`gtfs_add_tfl_river_fares()`](https://itsleeds.github.io/UK2GTFS/reference/gtfs_add_tfl_river_fares.md)
+  : Add river bus, cable car and Woolwich Ferry fares to a GTFS object
 - [`gtfs_clean()`](https://itsleeds.github.io/UK2GTFS/reference/gtfs_clean.md)
   : Clean simple errors from GTFS files
 - [`gtfs_clip()`](https://itsleeds.github.io/UK2GTFS/reference/gtfs_clip.md)
@@ -273,6 +279,32 @@ Please report failed conversions as GitHub
   really are
 - [`station2stops()`](https://itsleeds.github.io/UK2GTFS/reference/station2stops.md)
   : Export ATOC stations as GTFS stops.txt
+- [`tfl_bus_routes`](https://itsleeds.github.io/UK2GTFS/reference/tfl_bus_routes.md)
+  : Transport for London bus and tram routes
+- [`tfl_fare_routes()`](https://itsleeds.github.io/UK2GTFS/reference/tfl_fare_routes.md)
+  : Find the routes that charge the TfL bus and tram fare
+- [`tfl_fare_settings()`](https://itsleeds.github.io/UK2GTFS/reference/tfl_fare_settings.md)
+  : Transport for London bus and tram fare settings
+- [`tfl_fare_types()`](https://itsleeds.github.io/UK2GTFS/reference/tfl_fare_types.md)
+  : The fare types the TfL functions can use
+- [`tfl_heathrow_fares()`](https://itsleeds.github.io/UK2GTFS/reference/tfl_heathrow_fares.md)
+  : Elizabeth line fares to and from Heathrow
+- [`tfl_operators()`](https://itsleeds.github.io/UK2GTFS/reference/tfl_operators.md)
+  : Operators of Transport for London buses and trams
+- [`tfl_piers()`](https://itsleeds.github.io/UK2GTFS/reference/tfl_piers.md)
+  : River bus piers and their zones
+- [`tfl_rail_fare_settings()`](https://itsleeds.github.io/UK2GTFS/reference/tfl_rail_fare_settings.md)
+  : Tube and DLR fare settings
+- [`tfl_river_fare_settings()`](https://itsleeds.github.io/UK2GTFS/reference/tfl_river_fare_settings.md)
+  : River bus, cable car and Woolwich Ferry fare settings
+- [`tfl_river_zone_fares()`](https://itsleeds.github.io/UK2GTFS/reference/tfl_river_zone_fares.md)
+  : River bus fares by zone
+- [`tfl_station_pairs`](https://itsleeds.github.io/UK2GTFS/reference/tfl_station_pairs.md)
+  : Zones charged between each pair of stations
+- [`tfl_station_zones`](https://itsleeds.github.io/UK2GTFS/reference/tfl_station_zones.md)
+  : Fare zones of Tube, DLR, Overground and Elizabeth line stations
+- [`tfl_zone_fares()`](https://itsleeds.github.io/UK2GTFS/reference/tfl_zone_fares.md)
+  : Tube and DLR pay as you go fares by zone
 - [`transxchange2gtfs()`](https://itsleeds.github.io/UK2GTFS/reference/transxchange2gtfs.md)
   : TransXchange to GTFS
 - [`transxchange_import()`](https://itsleeds.github.io/UK2GTFS/reference/transxchange_import.md)

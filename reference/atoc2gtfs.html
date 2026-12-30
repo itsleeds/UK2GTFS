@@ -68,7 +68,8 @@
 <span>  fares_ndf <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  fares_travel_date <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  fares_travel_time <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  fares_booking_date <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  fares_booking_date <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  fares_payment <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"any"</span>, <span class="st">"ticket"</span>, <span class="st">"payg"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -181,6 +182,12 @@ the scenario (drops e.g. Off-Peak tickets at peak times). Requires
 <dd><p>Date, optional: when the ticket is bought.
 Includes Advance tickets bookable at that horizon, at their tier
 prices. Requires <code>fares_travel_date</code>.</p></dd>
+
+
+<dt id="arg-fares-payment">fares_payment<a class="anchor" aria-label="anchor" href="#arg-fares-payment"></a></dt>
+<dd><p>Character, "any" (default), "ticket" or "payg": whether
+to convert tickets, pay as you go fares or both, see
+<code><a href="gtfs_add_railfares.html">gtfs_add_railfares()</a></code>.</p></dd>
 
 </dl></div>
     <div class="section level2">

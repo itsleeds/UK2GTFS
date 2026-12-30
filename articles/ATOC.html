@@ -397,6 +397,44 @@ in a journey planner. See <code><a href="../reference/gtfs_add_railfares.html">?
 details.</p>
 </div>
 <div class="section level3">
+<h3 id="pay-as-you-go-london-overground-elizabeth-line-and-national-rail">Pay as you go: London Overground, Elizabeth line and National
+Rail<a class="anchor" aria-label="anchor" href="#pay-as-you-go-london-overground-elizabeth-line-and-national-rail"></a>
+</h3>
+<p>The feed also holds Oyster and contactless prices, which are much
+lower than tickets on London’s trains. Highbury &amp; Islington to
+Stratford is £7.00 with a ticket, and £2.30 (peak) or £2.20 (off-peak)
+by pay as you go. <code>payment</code>, or <code>fares_payment</code> in
+<code><a href="../reference/atoc2gtfs.html">atoc2gtfs()</a></code>, chooses which to convert:</p>
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="co"># "any" (the default) has both, "ticket" and "payg" only one</span></span>
+<span><span class="va">gtfs_peak</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gtfs_add_railfares.html">gtfs_add_railfares</a></span><span class="op">(</span><span class="va">gtfs</span>, <span class="va">fares</span>, payment <span class="op">=</span> <span class="st">"payg"</span>,</span>
+<span>                                travel_date <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/as.Date.html" class="external-link">as.Date</a></span><span class="op">(</span><span class="st">"2026-08-03"</span><span class="op">)</span>,</span>
+<span>                                travel_time <span class="op">=</span> <span class="st">"08:00"</span><span class="op">)</span></span></code></pre></div>
+<p>Give a <code>travel_time</code>, because without one GTFS v1 always
+gets the off-peak price. Three things to know about these prices:</p>
+<ul>
+<li>
+<strong>They depend on the route taken.</strong> Where there are
+several, GTFS v1 gets the cheapest. TfL charges for the route it
+expects, so journeys that need a change of train are sometimes dearer
+than shown.</li>
+<li>
+<strong>There are gaps.</strong> The central Elizabeth line
+stations, such as Tottenham Court Road and Canary Wharf, have hardly any
+prices, because the feed sells them as Underground zones.</li>
+<li>
+<strong>Tube journeys need another function.</strong>
+<code><a href="../reference/gtfs_add_tfl_rail_fares.html">gtfs_add_tfl_rail_fares()</a></code> fills the gaps above, and gives a
+journey that mixes the Tube with the Overground or Elizabeth line one
+fare. See <em>London Overground and Elizabeth line</em> in the
+<em>Adding Fares</em> vignette. Changing between the Tube and other
+National Rail trains is not covered, so a journey planner adds the two
+fares together.</li>
+</ul>
+<p>The daily cap, which GTFS cannot express, limits a day’s total and
+not the price of one journey.</p>
+</div>
+<div class="section level3">
 <h3 id="scenario-conversion-a-specific-travel-date-time-and-booking-date">Scenario conversion: a specific travel date, time and booking
 date<a class="anchor" aria-label="anchor" href="#scenario-conversion-a-specific-travel-date-time-and-booking-date"></a>
 </h3>
@@ -405,7 +443,7 @@ date<a class="anchor" aria-label="anchor" href="#scenario-conversion-a-specific-
 <em>can</em> do is evaluate those restrictions for you at conversion
 time, for one concrete scenario, and output plain GTFS containing
 exactly the fares available in that scenario:</p>
-<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># Fares for a journey departing 08:00 on Monday 3 August,</span></span>
 <span><span class="co"># with the ticket bought on 1 July</span></span>
 <span><span class="va">gtfs</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/atoc2gtfs.html">atoc2gtfs</a></span><span class="op">(</span><span class="st">"myfolder/timetable.zip"</span>, ncores <span class="op">=</span> <span class="fl">2</span>,</span>
@@ -509,7 +547,7 @@ clusters become areas. Both are written fine by
 <p>Route shapes - the geographic path each train follows - are not part
 of the CIF data, but <code><a href="../reference/atoc2gtfs.html">atoc2gtfs()</a></code> can build them for
 you:</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">gtfs</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/atoc2gtfs.html">atoc2gtfs</a></span><span class="op">(</span>path_in <span class="op">=</span> <span class="va">path_in</span>, ncores <span class="op">=</span> <span class="fl">2</span>, shapes <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div>
 <p>With <code>shapes = TRUE</code> each heavy-rail service
 (<code>route_type = 2</code>) is routed over an internal map of the UK

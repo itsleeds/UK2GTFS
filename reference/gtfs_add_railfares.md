@@ -24,7 +24,8 @@ gtfs_add_railfares(
   travel_date = NULL,
   travel_time = NULL,
   booking_date = NULL,
-  silent = TRUE
+  silent = TRUE,
+  payment = c("any", "ticket", "payg")
 )
 ```
 
@@ -116,6 +117,13 @@ gtfs_add_railfares(
 
   logical, suppress progress messages (default TRUE).
 
+- payment:
+
+  character, how the journey is paid for: `"any"` (default) converts
+  both tickets and pay as you go fares, `"ticket"` leaves pay as you go
+  out, and `"payg"` converts nothing else. Ignored when `ticket_codes`
+  is given. See Details.
+
 ## Value
 
 the GTFS object with fare tables added.
@@ -154,6 +162,34 @@ are calculated from the status discount file: percentage discounts with
 flat-fare/minimum-fare caps, as specified in RSPS5045. The industry
 rounding rules file (FRR) is *not* applied, so calculated discount
 prices can differ from retail prices by a few pence.
+
+**Pay as you go in London and beyond**
+
+The feed holds the Oyster and contactless prices of National Rail,
+London Overground and Elizabeth line journeys, as ticket types such as
+`PAP` ("PAYG PEAK INFO") and `POP` ("PAYG OFFPK INFO"). They are far
+lower than the paper ticket: Highbury & Islington to Stratford is GBP
+7.00 with a ticket and GBP 2.30 by pay as you go. `payment` chooses
+between them.
+
+- The off-peak price is only right off-peak. GTFS v1 uses the cheapest
+  fare, so without a `travel_date` and `travel_time` it is always the
+  off-peak one.
+
+- Some pairs of stations have several pay as you go prices, by route.
+  GTFS v1 uses the cheapest, but TfL charges for the route it expects
+  people to take, so journeys with a change can cost more than shown.
+
+- The Elizabeth line stations without National Rail trains (such as
+  Tottenham Court Road and Canary Wharf) have hardly any prices in the
+  feed, because it prices them as Underground zones, not as stations.
+
+- Prices from stations where only contactless is accepted, such as
+  Reading, have restrictions in the feed that remove them for some
+  travel dates.
+
+- Caps cannot be expressed in GTFS. The child price is half the adult
+  one, which on TfL services is not quite the Zip Oyster fare.
 
 **Restrictions and scenario conversion**
 
@@ -206,6 +242,10 @@ gtfs_v1 <- gtfs_add_railfares(gtfs, fares, fares_version = 1)
 # GTFS v2: adult/child/16-25 railcard singles and returns
 gtfs_v2 <- gtfs_add_railfares(gtfs, fares, fares_version = 2,
                               railcards = "YNG")
+# Pay as you go, in the morning peak
+gtfs_p <- gtfs_add_railfares(gtfs, fares, payment = "payg",
+                             travel_date = as.Date("2026-08-03"),
+                             travel_time = "08:00")
 # Scenario: departing 08:00 on 3 August, booked 1 July - peak-time
 # walk-up fares plus the Advance tiers bookable a month ahead
 gtfs_s <- gtfs_add_railfares(gtfs, fares, fares_version = 2,

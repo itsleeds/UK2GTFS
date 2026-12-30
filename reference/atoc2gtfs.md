@@ -27,7 +27,8 @@ atoc2gtfs(
   fares_ndf = TRUE,
   fares_travel_date = NULL,
   fares_travel_time = NULL,
-  fares_booking_date = NULL
+  fares_booking_date = NULL,
+  fares_payment = c("any", "ticket", "payg")
 )
 ```
 
@@ -141,6 +142,12 @@ atoc2gtfs(
   Date, optional: when the ticket is bought. Includes Advance tickets
   bookable at that horizon, at their tier prices. Requires
   `fares_travel_date`.
+
+- fares_payment:
+
+  Character, "any" (default), "ticket" or "payg": whether to convert
+  tickets, pay as you go fares or both, see
+  [`gtfs_add_railfares()`](https://itsleeds.github.io/UK2GTFS/reference/gtfs_add_railfares.md).
 
 ## Value
 
