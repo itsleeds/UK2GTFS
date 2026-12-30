@@ -34,6 +34,9 @@ gtfs_merge <- function(gtfs_list, force = FALSE, quiet = TRUE, condenseServicePa
 
   # remove any empty input GTFS objects
   gtfs_list <- gtfs_list[lengths(gtfs_list) != 0]
+  if (length(gtfs_list) == 0) {
+    stop("No non-empty GTFS objects to merge")
+  }
   # the inputs' conversion reports, combined (see conversion_report())
   merged_report <- conversion_report_combine(gtfs_list)
 
@@ -153,64 +156,70 @@ gtfs_merge <- function(gtfs_list, force = FALSE, quiet = TRUE, condenseServicePa
           c("agency", "stops", "routes", "trips", "stop_times", "calendar", "calendar_dates", "shapes", "frequencies" ))]
 
 
-  # fix typo
-  agency$agency_name <- as.character(agency$agency_name)
-  agency$agency_name[agency$agency_name == "Dockland Light Railway"] <- "Docklands Light Railway"
-  agency$agency_name[agency$agency_name == "Edward Bros"] <- "Edwards Bros"
-  agency$agency_name[agency$agency_name == "John`s Coaches"] <- "John's Coaches"
-  agency$agency_name[agency$agency_name == "Stagecoach in Lancaster."] <- "Stagecoach in Lancashire"
-  agency$agency_name[agency$agency_name == "Stagecoach in South Wales"] <- "Stagecoach South Wales"
-
-  # fix duplicated agency_ids - special cases
-  #agency$agency_id[agency$agency_name == "Tanat Valley Coaches"] <- "TanVaCo"
-
-  # if agency names are same as IDs but not always
-  if (any(agency$agency_name == agency$agency_id)) {
-    agency_sub <- agency
-    agency_sub$file_id <- NULL
-    agency_sub <- unique(agency)
-    id_dups <- agency_sub$agency_id[duplicated(agency_sub$agency_id)]
-    if (length(id_dups) > 0) {
-      agency_sub <- agency_sub[agency_sub$agency_id %in% id_dups, ]
-      agency_sub <- agency_sub[agency_sub$agency_id != agency_sub$agency_name, ]
-      for (i in seq(1, nrow(agency_sub))) {
-        agency$agency_name[agency$agency_name == agency_sub$agency_id[i]] <- agency_sub$agency_name[i]
-      }
-    } else {
-      rm(agency_sub, id_dups)
-    }
-  }
-
-
   # agency
-  agency$file_id <- NULL
-  agency <- unique(agency)
-  if (any(duplicated(agency$agency_id))) {
-    # Check for upppercase problems
-    # Sometime same agency with a capital letter in the name
-    agency.check <- agency
-    agency.check$agency_name <- tolower(agency.check$agency_name)
-    agency.check <- unique(agency.check)
-    if (any(duplicated(agency.check$agency_id))) {
-      if(force){
-        warning(paste0("Duplicated Agency IDs ",
-                       paste(unique(agency.check$agency_id[duplicated(agency.check$agency_id)]), collapse = " "),
-                       " will be merged"))
-        # Assume 1st Name is correct name
-        agency <- dplyr::group_by(agency, agency_id)
-        agency <- dplyr::summarise(agency,
-                                   agency_name = agency_name[1],
-                                   agency_url = agency_url[1],
-                                   agency_timezone = agency_timezone[1],
-                                   agency_lang = agency_lang[1]
-                                   )
+  if (!is.null(agency) && nrow(agency) > 0) {
+    # fix typo
+    agency$agency_name <- as.character(agency$agency_name)
+    agency$agency_name[agency$agency_name == "Dockland Light Railway"] <- "Docklands Light Railway"
+    agency$agency_name[agency$agency_name == "Edward Bros"] <- "Edwards Bros"
+    agency$agency_name[agency$agency_name == "John`s Coaches"] <- "John's Coaches"
+    agency$agency_name[agency$agency_name == "Stagecoach in Lancaster."] <- "Stagecoach in Lancashire"
+    agency$agency_name[agency$agency_name == "Stagecoach in South Wales"] <- "Stagecoach South Wales"
+
+    # fix duplicated agency_ids - special cases
+    #agency$agency_id[agency$agency_name == "Tanat Valley Coaches"] <- "TanVaCo"
+
+    # if agency names are same as IDs but not always
+    if (isTRUE(any(agency$agency_name == agency$agency_id, na.rm = TRUE))) {
+      agency_sub <- agency
+      agency_sub$file_id <- NULL
+      agency_sub <- unique(agency)
+      id_dups <- agency_sub$agency_id[duplicated(agency_sub$agency_id)]
+      if (length(id_dups) > 0) {
+        agency_sub <- agency_sub[agency_sub$agency_id %in% id_dups, ]
+        agency_sub <- agency_sub[
+          !is.na(agency_sub$agency_name) & agency_sub$agency_id != agency_sub$agency_name, ]
+        for (i in seq_len(nrow(agency_sub))) {
+          agency$agency_name[
+            !is.na(agency$agency_name) & agency$agency_name == agency_sub$agency_id[i]
+          ] <- agency_sub$agency_name[i]
+        }
       } else {
-        stop("Duplicated Agency IDs: ",
-                    paste(unique(agency.check$agency_id[duplicated(agency.check$agency_id)]), collapse = " "))
+        rm(agency_sub, id_dups)
       }
-    } else {
-      agency <- agency[!duplicated(agency$agency_id), ]
     }
+
+    agency$file_id <- NULL
+    agency <- unique(agency)
+    if (any(duplicated(agency$agency_id))) {
+      # Check for upppercase problems
+      # Sometime same agency with a capital letter in the name
+      agency.check <- agency
+      agency.check$agency_name <- tolower(agency.check$agency_name)
+      agency.check <- unique(agency.check)
+      if (any(duplicated(agency.check$agency_id))) {
+        if (force) {
+          warning(paste0("Duplicated Agency IDs ",
+                         paste(unique(agency.check$agency_id[duplicated(agency.check$agency_id)]), collapse = " "),
+                         " will be merged"))
+          # Assume 1st Name is correct name
+          agency <- dplyr::group_by(agency, agency_id)
+          agency <- dplyr::summarise(agency,
+                                     agency_name = agency_name[1],
+                                     agency_url = agency_url[1],
+                                     agency_timezone = agency_timezone[1],
+                                     agency_lang = agency_lang[1]
+                                     )
+        } else {
+          stop("Duplicated Agency IDs: ",
+                      paste(unique(agency.check$agency_id[duplicated(agency.check$agency_id)]), collapse = " "))
+        }
+      } else {
+        agency <- agency[!duplicated(agency$agency_id), ]
+      }
+    }
+  } else if (!is.null(agency)) {
+    agency$file_id <- NULL
   }
 
   # stops
@@ -241,7 +250,7 @@ gtfs_merge <- function(gtfs_list, force = FALSE, quiet = TRUE, condenseServicePa
       }
     }
 
-    new_route_id$route_id_new <- seq(1, nrow(new_route_id))
+    new_route_id$route_id_new <- seq_len(nrow(new_route_id))
     routes <- dplyr::left_join(routes, new_route_id, by = c("file_id", "route_id"))
 
     routes <- routes[, c("route_id_new", retainedColumnNames), with=FALSE]
@@ -263,16 +272,20 @@ gtfs_merge <- function(gtfs_list, force = FALSE, quiet = TRUE, condenseServicePa
 
     # it is valid to have calendar_dates with no associated calendar (see comments further down)
     # so create the distinct set of service_id in both calendar and calendar_dates
-    new_service_id <- dplyr::union(unique(new_service_id), unique(calendar_dates[, c("file_id", "service_id")]))
+    if (!is.null(calendar_dates)) {
+      new_service_id <- dplyr::union(unique(new_service_id), unique(calendar_dates[, c("file_id", "service_id")]))
+    } else {
+      new_service_id <- unique(new_service_id)
+    }
 
-    new_service_id$service_id_new <- seq(1, nrow(new_service_id))
+    new_service_id$service_id_new <- seq_len(nrow(new_service_id))
 
     retainedColumnNames <- colnames(calendar)[!(colnames(calendar) %in% c("service_id", "file_id"))]
     calendar <- dplyr::left_join(calendar, new_service_id, by = c("file_id", "service_id"))
     calendar <- calendar[, c("service_id_new", retainedColumnNames), with=FALSE]
     names(calendar) <- c("service_id", retainedColumnNames)
 
-    if (nrow(calendar_dates) > 0) {
+    if (!is.null(calendar_dates) && nrow(calendar_dates) > 0) {
       retainedColumnNames <- colnames(calendar_dates)[!(colnames(calendar_dates) %in% c("service_id", "file_id"))]
 
       calendar_dates <- dplyr::left_join(calendar_dates, new_service_id, by = c("file_id", "service_id"))
@@ -299,7 +312,7 @@ gtfs_merge <- function(gtfs_list, force = FALSE, quiet = TRUE, condenseServicePa
 
 
     }
-    new_trip_id$trip_id_new <- seq(1, nrow(new_trip_id))
+    new_trip_id$trip_id_new <- seq_len(nrow(new_trip_id))
 
     retainedColumnNames <- colnames(trips)[!(colnames(trips) %in% c("trip_id"))]
     trips <- dplyr::left_join(trips, new_trip_id, by = c("file_id", "trip_id"))
@@ -311,7 +324,7 @@ gtfs_merge <- function(gtfs_list, force = FALSE, quiet = TRUE, condenseServicePa
     stop_times <- stop_times[, c("trip_id_new", retainedColumnNames), with=FALSE]
     stop_times <- dplyr::rename(stop_times, trip_id = trip_id_new)
 
-    if ( length(frequencies) > 0 )
+    if (!is.null(frequencies) && length(frequencies) > 0 && nrow(frequencies) > 0)
     {
       retainedColumnNames <- colnames(frequencies)[!(colnames(frequencies) %in% c("trip_id", "file_id"))]
       frequencies <- dplyr::left_join(frequencies, new_trip_id, by = c("file_id", "trip_id"))

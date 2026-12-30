@@ -7,17 +7,19 @@
 
 clean_sequence2 <- function(x, y, displace = FALSE) {
   if (anyNA(x)) {
-    if (length(unique(y)) == 1) {
+    if (length(y) == 0) {
+      res <- integer(0)
+    } else if (length(unique(y)) == 1) {
       # Only one Jounrey pattern
-      res <- seq(1, length(y))
+      res <- seq_along(y)
     } else {
       # Not changes in JPSid
       ly <- length(y)
-      new_route <- y[seq(1, ly - 1)] != y[seq(2, ly)]
+      new_route <- y[seq_len(ly - 1)] != y[seq.int(2L, ly)]
       new_route <- c(TRUE, new_route)
-      start <- seq(1, ly)[new_route]
+      start <- seq_len(ly)[new_route]
       end <- start - 1
-      end <- end[seq(2, length(end))]
+      end <- end[seq.int(2L, length(end))]
       end <- c(end, ly)
       diff <- end - start + 1
       res <- lapply(diff, function(z) {
@@ -202,10 +204,13 @@ import_journeypatternsections <- function(journeypatternsections) {
 #' @param operators operators object
 #' @noRd
 import_operators <- function(operators) {
+  if (inherits(operators, "xml_missing") || xml2::xml_length(operators) == 0) {
+    return(NULL)
+  }
 
   # Test for Issue 23
   operators_check <- xml2::xml_find_all(operators, "./d1:Operator")
-  if(length(operators_check) == 0){
+  if (length(operators_check) == 0) {
     # Don't do the find all
   } else {
     operators <- operators_check
@@ -239,8 +244,19 @@ import_operators <- function(operators) {
     OperatorShortName = OperatorShortName,
     OperatorNameOnLicence = OperatorNameOnLicence,
     TradingName = TradingName,
-    OperatorID = OperatorID
+    OperatorID = OperatorID,
+    stringsAsFactors = FALSE
   )
+  all_na <- is.na(operators$NationalOperatorCode) &
+    is.na(operators$OperatorCode) &
+    is.na(operators$OperatorShortName) &
+    is.na(operators$OperatorNameOnLicence) &
+    is.na(operators$TradingName) &
+    is.na(operators$OperatorID)
+  operators <- operators[!all_na, , drop = FALSE]
+  if (nrow(operators) == 0) {
+    return(NULL)
+  }
   return(operators)
 }
 
@@ -252,6 +268,9 @@ import_operators <- function(operators) {
 
 import_services <- function(service, full_import = TRUE) {
   ServiceCode <- import_simple(service, ".//d1:ServiceCode")
+  if (length(ServiceCode) == 0) {
+    ServiceCode <- NA_character_
+  }
   Mode <- import_simple(service, ".//d1:Mode")
   if (length(Mode) == 0) {
     Mode <- NA
@@ -294,7 +313,9 @@ import_services <- function(service, full_import = TRUE) {
     StopRequirements <- rep(NA, length(ServiceCode))
   }
   Origin <- import_simple_xml(service, ".//d1:Origin")
+  if (length(Origin) == 0) Origin <- NA_character_
   Destination <- import_simple_xml(service, ".//d1:Destination")
+  if (length(Destination) == 0) Destination <- NA_character_
 
   # A service may contain several Lines (e.g. "26" and "26a"); capture them
   # all so the export can build one GTFS route per line
@@ -342,7 +363,7 @@ import_services <- function(service, full_import = TRUE) {
   if (length(JourneyPatternSectionRefs) != length(JourneyPatternID)) {
     # Some cases have muliple JourneyPatternSectionRefs
     lths <- list()
-    for (i in seq(1, length(xml2::xml_length(ss)))) {
+    for (i in seq_along(ss)) {
       lths[[i]] <- length(xml2::xml_find_all(ss[i], "d1:JourneyPatternSectionRefs"))
     }
     lths <- unlist(lths)
