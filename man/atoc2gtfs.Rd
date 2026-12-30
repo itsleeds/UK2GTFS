@@ -26,7 +26,8 @@ atoc2gtfs(
   fares_ndf = TRUE,
   fares_travel_date = NULL,
   fares_travel_time = NULL,
-  fares_booking_date = NULL
+  fares_booking_date = NULL,
+  fares_payment = c("any", "ticket", "payg")
 )
 }
 \arguments{
@@ -92,6 +93,10 @@ the scenario (drops e.g. Off-Peak tickets at peak times). Requires
 \item{fares_booking_date}{Date, optional: when the ticket is bought.
 Includes Advance tickets bookable at that horizon, at their tier
 prices. Requires \code{fares_travel_date}.}
+
+\item{fares_payment}{Character, "any" (default), "ticket" or "payg": whether
+to convert tickets, pay as you go fares or both, see
+\code{\link[=gtfs_add_railfares]{gtfs_add_railfares()}}.}
 }
 \value{
 A gtfs object: a named list of data frames representing the tables
@@ -137,7 +142,7 @@ the function will attempt to build shapes.txt from an internal map of the
 rail network.
 }
 \seealso{
-Other main:
-\code{\link[=nr2gtfs]{nr2gtfs()}}
+Other main: 
+\code{\link{nr2gtfs}()}
 }
 \concept{main}

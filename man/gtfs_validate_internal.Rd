@@ -28,7 +28,8 @@ Checks performed include:
   including shapes, frequencies, transfers, pathways, levels, feed_info and
   the GTFS v1 (fare_attributes/fare_rules) and Fares v2 (areas, stop_areas,
   networks, route_networks, rider_categories, fare_media, fare_products,
-  fare_leg_rules, fare_transfer_rules) fare tables
+  fare_leg_rules, fare_leg_join_rules, fare_transfer_rules, timeframes) fare
+  tables
 * non-standard columns and tables (reported as notes, the spec allows them)
 * duplicated primary keys in every table
 * referential integrity of every foreign key between tables
