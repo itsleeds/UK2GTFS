@@ -1,5 +1,10 @@
 # UK2GTFS (development version)
 
+* `ATOC_shapes()`, and so `atoc2gtfs(shapes = TRUE)`, no longer leaves out most
+  shapes. The first call of a trip has no line leading to it, which was taken to
+  mean that the trip could not be routed, so the trip was skipped.
+  `shape_dist_traveled` also always starts at zero; it could include the
+  distance from the last stop of the previous trip.
 * New `gtfs_add_tfl_fares()` adds Transport for London's flat bus and tram fare
   and the Hopper fare to a GTFS object, such as the TNDS London file converted
   with `transxchange2gtfs()`, as GTFS v1 fares, GTFS Fares v2 or both. TfL has

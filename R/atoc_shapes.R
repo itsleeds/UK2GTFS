@@ -194,13 +194,19 @@ od_id_szudzik = function (x, y, ordermatters = FALSE)
 }
 
 match_lines <- function(x) {
-  if(any(sf::st_is_empty(x$geometry))){
+  # The first call has no incoming leg, so its geometry is normally empty. Only
+  # an empty geometry later in the trip means that a leg could not be routed.
+  no_leg <- sf::st_is_empty(x$geometry)
+  if(any(no_leg[-1]) || all(no_leg)){
     warning(paste0("Trip ", x$trip_id[1], " has no geometry, skipping"))
     return(NULL)
   }
   
   x <- sf::st_as_sf(x, crs = 4326)
   x$length <- st_length_cheap(x)
+  # When the previous trip ended next door to where this one starts, the first
+  # call can have the line between them, which is not part of this trip
+  x$length[1] <- 0
   x$shape_dist_traveled <- round(cumsum(x$length))
 
   if (!sf::st_is_empty(x$geometry[1])) {

@@ -1,10 +1,11 @@
 # Tests for the geometry helpers in atoc_shapes.R.
 #
-# ATOC_shapes() itself routes every station pair over the whole UK rail network
-# with dodgr, which is far too slow for a unit test. The helpers it is built
-# from are pure functions, so they are tested directly: the Szudzik pair key,
+# ATOC_shapes() routes every station pair over the whole UK rail network with
+# dodgr, which is far too slow for a unit test. The helpers it is built from
+# are pure functions, so they are tested directly: the Szudzik pair key,
 # turning a dodgr path into a line, reversing a line, the cheap length
-# measure, and assembling shapes.txt for one trip.
+# measure, and assembling shapes.txt for one trip. ATOC_shapes() itself is
+# tested at the end of the file, on a made-up network of three lines.
 
 context("ATOC shape building helpers")
 
@@ -213,4 +214,120 @@ test_that("match_lines skips a trip it could not route, with a warning", {
 test_that("match_lines refuses a trip with a single call", {
   expect_error(match_lines(trip_calls(1)),
                "unknown number of geometries")
+})
+
+
+# ---- ATOC_shapes -----------------------------------------------------------
+
+# Three lines that meet at B. A to B goes round a bend at (-1.55, 53.85), so a
+# routed shape can be told apart from a straight line between the stations.
+#
+#        bend
+#       /    \
+#      A      B --- C
+#             |
+#             D
+toy_rail <- function() {
+  sf::st_sf(
+    id = c("1", "2", "3"),
+    geometry = sf::st_sfc(
+      a_line(-1.60, 53.80, -1.55, 53.85, -1.50, 53.80),
+      a_line(-1.50, 53.80, -1.40, 53.80),
+      a_line(-1.50, 53.80, -1.50, 53.70),
+      crs = 4326))
+}
+
+# T1 and T2 make the same calls, T3 makes them in reverse, T4 takes the branch
+# and B1 is a bus. T5 starts at B just after T4 ends at D, and the line from D to
+# B is not part of either trip.
+toy_gtfs <- function() {
+  calls <- list(T1 = c("A", "B", "C"), T2 = c("A", "B", "C"),
+                T3 = c("C", "B", "A"), T4 = c("A", "B", "D"),
+                T5 = c("B", "C"), B1 = c("A", "C"))
+  n <- lengths(calls, use.names = FALSE)
+  times <- sprintf("1%d:00:00", sequence(n) - 1)
+
+  list(
+    routes = data.frame(route_id = c("rail", "bus"), route_type = c(2L, 3L)),
+    trips = data.frame(trip_id = names(calls),
+                       route_id = c(rep("rail", 5), "bus")),
+    stops = data.frame(stop_id = c("A", "B", "C", "D"),
+                       stop_lat = c(53.80, 53.80, 53.80, 53.70),
+                       stop_lon = c(-1.60, -1.50, -1.40, -1.50)),
+    stop_times = data.frame(
+      trip_id = rep(names(calls), n),
+      arrival_time = times, departure_time = times,
+      stop_id = unlist(calls, use.names = FALSE),
+      stop_sequence = sequence(n),
+      pickup_type = 0L, drop_off_type = 0L)
+  )
+}
+
+
+test_that("ATOC_shapes adds shapes that follow the railway", {
+  # load_data() looks here first, so the real network is not downloaded
+  data_dir <- tempfile("UK2GTFS_data_")
+  dir.create(data_dir)
+  old_dir <- Sys.getenv("UK2GTFS_DATA_DIR", unset = NA)
+  Sys.setenv(UK2GTFS_DATA_DIR = data_dir)
+  on.exit({
+    if (is.na(old_dir)) {
+      Sys.unsetenv("UK2GTFS_DATA_DIR")
+    } else {
+      Sys.setenv(UK2GTFS_DATA_DIR = old_dir)
+    }
+    unlink(data_dir, recursive = TRUE)
+  })
+  rail_heavy <- toy_rail()
+  save(rail_heavy, file = file.path(data_dir, "rail_heavy.rda"))
+
+  gtfs <- toy_gtfs()
+  res <- suppressMessages(ATOC_shapes(gtfs))
+
+  # nothing already in the timetable is lost, reordered or repeated
+  expect_equal(as.data.frame(res$trips)[names(gtfs$trips)], gtfs$trips)
+  expect_equal(as.data.frame(res$stop_times)[names(gtfs$stop_times)],
+               gtfs$stop_times)
+
+  # trips with the same calls share a shape, other trips do not, and the bus
+  # has none
+  shape_id <- setNames(res$trips$shape_id, res$trips$trip_id)
+  expect_equal(shape_id[["T1"]], shape_id[["T2"]])
+  expect_length(unique(shape_id[c("T1", "T3", "T4", "T5")]), 4)
+  expect_true(is.na(shape_id[["B1"]]))
+  expect_setequal(res$shapes$shape_id, shape_id[c("T1", "T3", "T4", "T5")])
+
+  # each shape passes through the right points in the right order
+  shape_of <- function(trip) {
+    shape <- res$shapes[res$shapes$shape_id == shape_id[[trip]], ]
+    shape <- shape[order(shape$shape_pt_sequence), ]
+    unname(as.matrix(shape[, c("shape_pt_lon", "shape_pt_lat")]))
+  }
+  a <- c(-1.60, 53.80)
+  bend <- c(-1.55, 53.85)
+  b <- c(-1.50, 53.80)
+  c <- c(-1.40, 53.80)
+  d <- c(-1.50, 53.70)
+  expect_equal(shape_of("T1"), rbind(a, bend, b, c, deparse.level = 0),
+               tolerance = 1e-6)
+  expect_equal(shape_of("T3"), rbind(c, b, bend, a, deparse.level = 0),
+               tolerance = 1e-6)
+  expect_equal(shape_of("T4"), rbind(a, bend, b, d, deparse.level = 0),
+               tolerance = 1e-6)
+
+  expect_equal(shape_of("T5"), rbind(b, c, deparse.level = 0),
+               tolerance = 1e-6)
+
+  # distance starts at zero and ends at the length of the shape. The two are
+  # measured separately with an approximate method, so allow 0.1%
+  rail <- res$stop_times[res$stop_times$trip_id != "B1", ]
+  for (trip in c("T1", "T2", "T3", "T4", "T5")) {
+    dist <- rail$shape_dist_traveled[rail$trip_id == trip]
+    shape <- res$shapes[res$shapes$shape_id == shape_id[[trip]], ]
+    expect_equal(dist[1], 0)
+    expect_true(all(diff(dist) > 0))
+    expect_equal(max(dist), max(shape$shape_dist_traveled), tolerance = 1e-3)
+  }
+  expect_true(all(is.na(
+    res$stop_times$shape_dist_traveled[res$stop_times$trip_id == "B1"])))
 })
