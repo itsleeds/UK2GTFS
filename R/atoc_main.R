@@ -53,6 +53,18 @@ schedule2routes <- function(stop_times, stops, schedule, silent = TRUE, ncores =
   cancellation_dates <- res[[2]]
   rm(res)
 
+  # Drop any calendar entries whose schedule has no remaining stop_times (e.g.
+  # non-public base schedules whose UID also had a public overlay).
+  if (nrow(calendar) > 0L) {
+    has_stops <- calendar$rowID %in% stop_times$schedule
+    if (!all(has_stops)) {
+      calendar <- calendar[has_stops, ]
+      if (nrow(cancellation_dates) > 0L) {
+        cancellation_dates <- cancellation_dates[cancellation_dates$UID %in% calendar$UID, ]
+      }
+    }
+  }
+
   #remove columns we don't need any more
   schedule <- schedule[, c(
     "Train UID", "Train Status", "Train Category",
