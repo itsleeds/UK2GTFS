@@ -285,3 +285,250 @@ test_that("gtfs_clean and gtfs_force_valid keep fare tables consistent", {
   expect_false("S4" %in% res2$stops$stop_id)
   expect_true(all(res2$stop_areas$stop_id %in% res2$stops$stop_id))
 })
+
+
+test_that("gtfs_compress preserves full spec validity and round-trips through write/read", {
+  gtfs <- make_full_gtfs()
+
+  # Add station/platform hierarchy, levels, pathways, feed_info,
+  # calendar_dates-only service, transfers with route/trip refs, timeframes,
+  # attributions, and translations
+  gtfs$levels <- data.frame(
+    level_id = c("LVL0", "LVL1"), level_index = c(0, 1),
+    level_name = c("Ground", "Platform"), stringsAsFactors = FALSE)
+  gtfs$stops <- rbind(
+    data.frame(
+      stop_id = "STN1", stop_name = "Station 1",
+      stop_lat = 51.005, stop_lon = -1.005, zone_id = "Z1",
+      location_type = 1L, parent_station = NA_character_, level_id = NA_character_,
+      stringsAsFactors = FALSE),
+    transform(gtfs$stops,
+      location_type = 0L,
+      parent_station = c("STN1", "STN1", "", NA_character_),
+      level_id = c("LVL1", "LVL1", "LVL0", "LVL0"))
+  )
+  gtfs$calendar_dates <- data.frame(
+    service_id = c("SV1", "SV_ONLY"),
+    date = as.Date(c("2024-05-01", "2024-05-02")),
+    exception_type = c(2L, 1L),
+    stringsAsFactors = FALSE)
+  gtfs$trips <- rbind(
+    gtfs$trips,
+    data.frame(route_id = "R1", service_id = "SV_ONLY", trip_id = "T3",
+               shape_id = NA_character_, stringsAsFactors = FALSE))
+  gtfs$stop_times <- rbind(
+    gtfs$stop_times,
+    data.frame(
+      trip_id = c("T3", "T3"),
+      arrival_time = c("12:00:00", "12:10:00"),
+      departure_time = c("12:01:00", "12:11:00"),
+      stop_id = c("S1", "S2"),
+      stop_sequence = c(1L, 2L),
+      stringsAsFactors = FALSE))
+  gtfs$transfers <- data.frame(
+    from_stop_id = c("S1", "S2"),
+    to_stop_id = c("S2", "S3"),
+    transfer_type = c(2L, 4L),
+    from_route_id = c(NA_character_, "R1"),
+    to_route_id = c("", "R2"),
+    from_trip_id = c(NA_character_, "T1"),
+    to_trip_id = c("", "T2"),
+    min_transfer_time = c(120L, NA_integer_),
+    stringsAsFactors = FALSE)
+  gtfs$pathways <- data.frame(
+    pathway_id = "PW1", from_stop_id = "STN1", to_stop_id = "S1",
+    pathway_mode = 2L, is_bidirectional = 1L, stringsAsFactors = FALSE)
+  gtfs$feed_info <- data.frame(
+    feed_publisher_name = "Test Publisher",
+    feed_publisher_url = "https://example.com",
+    feed_lang = "en",
+    feed_version = "1.0",
+    stringsAsFactors = FALSE)
+  gtfs$timeframes <- data.frame(
+    timeframe_group_id = "TF1", service_id = "SV1",
+    start_time = "07:00:00", end_time = "19:00:00",
+    stringsAsFactors = FALSE)
+  gtfs$attributions <- data.frame(
+    attribution_id = c("ATT1", "ATT2", "ATT3"),
+    organization_name = c("Org1", "Org2", "Org3"),
+    route_id = c("R1", NA_character_, ""),
+    trip_id = c(NA_character_, "T3", ""),
+    is_producer = c(1L, 0L, 1L),
+    stringsAsFactors = FALSE)
+  gtfs$translations <- data.frame(
+    table_name = c("stops", "routes", "trips", "stop_times", "shapes", "calendar", "stops"),
+    field_name = c("stop_name", "route_long_name", "trip_id", "stop_headsign", "shape_id", "service_id", "stop_name"),
+    language = "cy",
+    translation = c("Gorsaf 1", "Un", "Taith 1", "Pen", "Siap 1", "Gwasanaeth 1", "s2"),
+    record_id = c("STN1", "R1", "T1", "T1", "SH1", "SV1", NA_character_),
+    record_sub_id = c(NA_character_, NA_character_, NA_character_, "1", NA_character_, NA_character_, NA_character_),
+    field_value = c(NA_character_, NA_character_, NA_character_, NA_character_, NA_character_, NA_character_, "s2"),
+    stringsAsFactors = FALSE)
+
+  res <- gtfs_compress(gtfs)
+  expect_consistent(res)
+
+  # Validation on the in-memory compressed object must find 0 errors and 0 warnings
+  v1 <- suppressMessages(gtfs_validate_internal(res))
+  expect_equal(sum(v1$severity %in% c("Error", "Warning")), 0)
+
+  # parent_station points to STN1's new integer stop_id; blank/NA stay NA
+  stn_new <- res$stops$stop_id[res$stops$stop_name == "Station 1"]
+  s1_parent <- res$stops$parent_station[res$stops$stop_name == "s1"]
+  s3_parent <- res$stops$parent_station[res$stops$stop_name == "s3"]
+  expect_equal(s1_parent, stn_new)
+  expect_true(is.na(s3_parent))
+
+  # transfers optional route/trip ids remapped; blank stays NA
+  expect_true(is.na(res$transfers$from_route_id[1]))
+  expect_equal(res$transfers$from_route_id[2], res$routes$route_id[res$routes$route_short_name == "1"])
+  expect_equal(res$transfers$to_trip_id[2], res$trips$trip_id[2])
+
+  # calendar_dates-only service survives compression and stays linked to trip T3
+  expect_equal(nrow(res$calendar_dates), 2)
+  expect_true(all(res$trips$service_id %in% c(res$calendar$service_id, res$calendar_dates$service_id)))
+  expect_true(all(res$timeframes$service_id %in% res$calendar$service_id))
+
+  # optional non-ID tables preserved
+  expect_equal(res$feed_info, gtfs$feed_info)
+  expect_equal(res$levels, gtfs$levels)
+  expect_equal(res$agency, gtfs$agency)
+
+  # attributions and translations remapped cleanly
+  expect_equal(nrow(res$attributions), 3)
+  expect_equal(res$attributions$route_id[1], res$routes$route_id[1])
+  expect_equal(res$attributions$trip_id[2], res$trips$trip_id[3])
+  expect_equal(res$translations$record_id[1], as.character(stn_new))
+  expect_equal(res$translations$record_id[2], as.character(res$routes$route_id[1]))
+  expect_equal(res$translations$record_id[3], as.character(res$trips$trip_id[1]))
+  expect_equal(res$translations$record_id[4], as.character(res$trips$trip_id[1]))
+  expect_equal(res$translations$record_id[5], as.character(res$shapes$shape_id[1]))
+  expect_equal(res$translations$record_id[6], as.character(res$calendar$service_id[1]))
+  expect_true(is.na(res$translations$record_id[7]))
+
+  # Idempotent: compressing again keeps everything consistent and valid
+  res2 <- gtfs_compress(res)
+  v2 <- suppressMessages(gtfs_validate_internal(res2))
+  expect_equal(sum(v2$severity %in% c("Error", "Warning")), 0)
+
+  # Round-trip through gtfs_write() and gtfs_read() produces valid GTFS
+  tmp_dir <- tempfile("gtfs_compress_rt_")
+  dir.create(tmp_dir)
+  on.exit(unlink(tmp_dir, recursive = TRUE), add = TRUE)
+  gtfs_write(res, folder = tmp_dir, name = "compressed")
+  rt <- suppressMessages(gtfs_read(file.path(tmp_dir, "compressed.zip")))
+  v_rt <- suppressMessages(gtfs_validate_internal(rt))
+  expect_equal(sum(v_rt$severity %in% c("Error", "Warning")), 0)
+  expect_equal(rt$feed_info$feed_publisher_name, "Test Publisher")
+  expect_equal(nrow(rt$transfers), 2)
+  expect_equal(nrow(rt$pathways), 1)
+  expect_equal(nrow(rt$calendar_dates), 2)
+})
+
+
+test_that("gtfs_compress drops orphan foreign keys and handles edge cases safely", {
+  gtfs <- make_full_gtfs()
+  # Make stop_times and frequencies data.tables with Period columns to verify
+  # row filtering does not corrupt S4 Period slots
+  gtfs$stop_times$arrival_time <- lubridate::hms(gtfs$stop_times$arrival_time)
+  gtfs$stop_times$departure_time <- lubridate::hms(gtfs$stop_times$departure_time)
+  gtfs$stop_times <- data.table::as.data.table(gtfs$stop_times)
+  gtfs$frequencies$start_time <- lubridate::hms(gtfs$frequencies$start_time)
+  gtfs$frequencies$end_time <- lubridate::hms(gtfs$frequencies$end_time)
+  gtfs$frequencies <- data.table::as.data.table(gtfs$frequencies)
+
+  # Add a trip with a missing route_id, a transfer with an invalid from_route_id,
+  # a fare_rule with an invalid route_id, an invalid parent_station, and
+  # invalid attributions / translations
+  gtfs$trips <- rbind(
+    gtfs$trips,
+    data.frame(route_id = "NO_ROUTE", service_id = "SV1", trip_id = "T_BAD",
+               shape_id = "NO_SHAPE", stringsAsFactors = FALSE))
+  gtfs$stop_times <- rbind(
+    gtfs$stop_times,
+    data.table::data.table(
+      trip_id = "T_BAD",
+      arrival_time = lubridate::hms("13:00:00"),
+      departure_time = lubridate::hms("13:01:00"),
+      stop_id = "S1", stop_sequence = 1L))
+  gtfs$frequencies <- rbind(
+    gtfs$frequencies,
+    data.table::data.table(
+      trip_id = "T_BAD",
+      start_time = lubridate::hms("08:00:00"),
+      end_time = lubridate::hms("09:00:00"),
+      headway_secs = 300L))
+  gtfs$stops$parent_station <- c("NO_STN", NA_character_, "", NA_character_)
+  gtfs$transfers <- data.frame(
+    from_stop_id = c("S1", "S1", "S1"),
+    to_stop_id = c("S2", "S2", "S2"),
+    transfer_type = c(2L, 4L, 4L),
+    from_route_id = c(NA_character_, "NO_ROUTE", "R1"),
+    from_trip_id = c(NA_character_, "T1", "T_BAD"),
+    stringsAsFactors = FALSE)
+  gtfs$fare_rules <- rbind(
+    gtfs$fare_rules,
+    data.frame(fare_id = "F3", route_id = "NO_ROUTE",
+               origin_id = "Z1", destination_id = "Z2", stringsAsFactors = FALSE))
+  gtfs$fare_attributes <- rbind(
+    gtfs$fare_attributes,
+    data.frame(fare_id = "F3", price = 5, currency_type = "GBP",
+               payment_method = 1L, transfers = NA_integer_, stringsAsFactors = FALSE))
+  gtfs$attributions <- data.frame(
+    organization_name = c("Good", "BadRoute", "BadTrip"),
+    route_id = c("R1", "NO_ROUTE", NA_character_),
+    trip_id = c(NA_character_, NA_character_, "T_BAD"),
+    stringsAsFactors = FALSE)
+  gtfs$translations <- data.frame(
+    table_name = c("stops", "trips"),
+    field_name = c("stop_name", "trip_id"),
+    language = "cy",
+    translation = c("Good", "Bad"),
+    record_id = c("S1", "T_BAD"),
+    stringsAsFactors = FALSE)
+
+  orig_st_nrow <- nrow(gtfs$stop_times)
+  res <- gtfs_compress(gtfs)
+
+  # Caller's data.table was not mutated in place
+  expect_equal(nrow(gtfs$stop_times), orig_st_nrow)
+  expect_true(is.character(gtfs$stop_times$trip_id))
+
+  # Bad trip & its stop_times/frequencies/transfers/attributions/translations dropped
+  expect_equal(nrow(res$trips), 2)
+  expect_equal(nrow(res$stop_times), 4)
+  expect_equal(length(lubridate::hour(res$stop_times$arrival_time)), 4)
+  expect_equal(nrow(res$frequencies), 2)
+  expect_equal(length(lubridate::hour(res$frequencies$start_time)), 2)
+  expect_equal(nrow(res$transfers), 1)
+  expect_equal(nrow(res$fare_rules), 2)
+  expect_false("F3" %in% res$fare_attributes$fare_id)
+  expect_equal(res$attributions$organization_name, "Good")
+  expect_equal(nrow(res$translations), 1)
+  expect_true(all(is.na(res$stops$parent_station)))
+  expect_consistent(res)
+})
+
+
+test_that("gtfs_compress handles calendar_dates-only feeds, NULL shapes, and blank IDs", {
+  gtfs <- make_full_gtfs()
+  gtfs$calendar <- NULL
+  gtfs$calendar_dates <- data.frame(
+    service_id = c("SV1", "SV2"),
+    date = as.Date(c("2024-01-01", "2024-01-02")),
+    exception_type = c(1L, 1L),
+    stringsAsFactors = FALSE)
+  gtfs$shapes <- NULL
+  gtfs$trips$shape_id <- NULL
+  gtfs$transfers <- gtfs$transfers[0, , drop = FALSE]
+
+  res <- gtfs_compress(gtfs)
+  expect_null(res[["calendar"]])
+  expect_null(res[["shapes"]])
+  expect_equal(nrow(res$transfers), 0)
+  expect_true(is.integer(res$calendar_dates$service_id))
+  expect_true(all(res$trips$service_id %in% res$calendar_dates$service_id))
+
+  v <- suppressMessages(gtfs_validate_internal(res))
+  expect_equal(sum(v$severity %in% c("Error", "Warning")), 0)
+})

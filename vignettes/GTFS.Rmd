@@ -172,10 +172,13 @@ gtfs_march <- gtfs_trim_dates(gtfs,
 
 `gtfs_compress(gtfs)` reduces file size by replacing the long, human-readable IDs
 that `UK2GTFS` preserves during conversion (such as NaPTAN stop codes) with
-compact integers. Every table that references a rewritten id - stop_times,
-transfers, pathways, frequencies, shapes, stop_areas, fare_rules and
-route_networks - is updated together, so the feed stays consistent. Do this
-once you no longer need to trace IDs back to the source data.
+compact integers. Every table and column that references a rewritten id -
+`stops$parent_station`, `stop_times`, `calendar`, `calendar_dates`,
+`transfers`, `pathways`, `frequencies`, `shapes`, `stop_areas`, `fare_rules`,
+`route_networks`, `timeframes`, `attributions` and `translations` - is updated
+together, while optional tables such as `feed_info` and `levels` are preserved
+intact so the feed stays consistent. Do this once you no longer need to trace
+IDs back to the source data.
 
 ```{r compress, eval=FALSE}
 gtfs <- gtfs_compress(gtfs)
