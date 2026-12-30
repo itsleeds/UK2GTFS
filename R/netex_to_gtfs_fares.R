@@ -163,8 +163,6 @@ netex_zones_norm <- function(zones) {
 #' @param trip_type,user_type,product_name,direction optional fare-type filters
 #'   passed to [gtfs_add_fares()].
 #' @param operator_wide logical, see [netex_match_routes()].
-#' @param all_fares list of parsed NeTEx fare objects before any were filtered
-#'   out. Only used to say in a warning which routes have other kinds of fare.
 #' @return the GTFS object with fare tables added. The parsed NeTEx list and the
 #'   report are attached as attributes `"netex"` and `"report"` for inspection.
 #' @export
