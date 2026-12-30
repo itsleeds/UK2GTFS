@@ -519,7 +519,9 @@ allocateCancellationsAcrossCalendars <- function( calendar, cancellations )
 
 
 
-CALENDAR_COLS_TO_COPY <- c("UID", "Days", "STP", "rowID" )
+# originalUID must be copied too, because a cancellation is matched to the
+# split-up calendar rows by it
+CALENDAR_COLS_TO_COPY <- c("UID", "Days", "STP", "rowID", "originalUID" )
 
 NOT_NEEDED <- c("__NOT_NEEDED_MARKER__~@$$%&*((")
 
