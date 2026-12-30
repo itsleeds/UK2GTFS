@@ -365,6 +365,8 @@ transxchange2gtfs <- function(path_in,
   gtfs_merged <- apply_standard_modes(gtfs_merged, source = "txc",
                                       quiet = !silent)
 
+  instant <- warn_instant_trips(gtfs_merged$stop_times)
+
   # Validate the feed we are actually returning, once, now that it is complete.
   gtfs_validate_internal(gtfs_merged)
 
@@ -372,8 +374,9 @@ transxchange2gtfs <- function(path_in,
   report$stop_locations <- as.data.frame(lr)
   report$steps <- rbind(report$steps, data.frame(
     step = "transxchange2gtfs",
-    detail = c("files converted", "stops without a position"),
-    n = c(length(gtfs_all), sum(lr$source == "none")),
+    detail = c("files converted", "stops without a position",
+               "trips with no running time"),
+    n = c(length(gtfs_all), sum(lr$source == "none"), instant),
     stringsAsFactors = FALSE))
   attr(gtfs_merged, "conversion_report") <- report
   return(gtfs_merged)

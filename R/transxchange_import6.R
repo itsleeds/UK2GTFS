@@ -185,7 +185,9 @@ txc_import_single <- function(xml, file, run_debug = TRUE,
 
   ## VehicleJourneysTimingLinks #############################
 
-  VehicleJourneysTimingLinks <- NULL
+  # The times journeys give themselves, which replace their pattern's
+  VehicleJourneysTimingLinks <- import_vehiclejourney_links(
+    xml2::xml_child(xml, "d1:VehicleJourneys"))
 
   ## Services ##########################################
   Services <- xml2::xml_child(xml, "d1:Services")
