@@ -120,33 +120,42 @@ selectable.
 
 NeTEx and GTFS do not share route identifiers. The GTFS `route_id` produced by
 `transxchange2gtfs()` comes from the TransXChange *ServiceCode*, whereas NeTEx
-identifies the line by its public number. Matching is therefore done on:
+identifies the line by its public number. `netex_match_routes()` therefore looks
+for, best first:
 
-* NeTEx `operator_noc`  ==  GTFS `agency_id`   (e.g. `BEES`), **and**
-* NeTEx `line_public_code`  ==  GTFS `route_short_name`  (e.g. `91`).
+1. the same operator and line number: NeTEx `operator_noc` and
+   `line_public_code` against the operator and `route_short_name` in the GTFS.
+   The operator is `agency_id` in feeds made by `transxchange2gtfs()`, and
+   `agency_noc` in the GTFS that the Bus Open Data Service makes;
+2. the same operator, with the line number written differently (`061` and `61`);
+3. with `operator_wide = TRUE`, a single or return for an operator's whole
+   network, for lines that have no such ticket of their own;
+4. the same line number and stops, but another operator, for fares published
+   under the code of a sister company.
+
+If the GTFS has `trips` and `stop_times`, the fares and the route must also share
+stops, because one operator can have a line 1 in several towns. The `match_type`
+column says which rule was used, and `reason` says why a file has no match.
+
+`netex_fares_report()` counts what is left over on both sides. Give it the same
+filters as you will use for the conversion:
 
 ```{r match}
 gtfs <- transxchange2gtfs("bodds_timetable_archive.zip", ncores = 2)
 
-# How much of the fares data can we actually attach?
-netex_fares_report(netex, gtfs)
-#> NeTEx fares report
-#>   files:            151691  (failed to parse: 0)
-#>   operators:        440
-#>   lines:            8875
-#>   zonal fare files: 77213
-#>   flat  fare files: 74478
-#>   lines matched to GTFS route: 5204 / 9116
+report <- netex_fares_report(netex, gtfs, trip_type = "single",
+                             user_type = c("adult", "anyone"))
+
+# Lines with fares but no timetable, and why
+report$fares_without_timetable
+# Routes with a timetable but no fares, with their number of trips, and why
+report$timetables_without_fares
 ```
 
-The match rate depends entirely on the overlap between the fares archive
-(national, 440 operators) and the timetable feed you built. Matching the full
-national fares against a regional GTFS naturally leaves most lines unmatched;
-against a national timetable feed the rate is much higher.
-
-`netex_fares_report()` is the tool for national runs: it summarises the product
-mix and, crucially, how many lines could be matched to a route. Unmatched lines
-are returned in `$unmatched`.
+The result depends on the overlap between the fares archive and the timetable
+you built. National fares against a regional GTFS leave most fares without a
+timetable, which is expected. Download both at about the same time, as lines
+and their numbers change.
 
 ### What the national archive looks like
 
@@ -165,8 +174,7 @@ sense of the scale and variety the functions have to cope with:
 Two things stand out. First, roughly **half of all fare files are flat fares**,
 so flat-fare support is not an edge case. Second, a large share of those flat
 fares carry **no line number** because they apply across an operator's whole
-network; these cannot be matched to a single GTFS route by line number and are
-reported as unmatched (see limitation 8).
+network (see limitation 6).
 
 ## Producing GTFS fares
 
@@ -259,14 +267,15 @@ line) rather than a zonal fare triangle. These are read (`meta$fare_kind` is
 with no `from_area_id`/`to_area_id`. No `zone_id`/`areas` are produced for a
 flat-fare line.
 
-### 6. Operator-wide fares cannot be matched by line
+### 6. Operator-wide fares are only matched if you ask
 
 Many flat fares (about 42,000 files nationally) carry **no line number** because
-they apply to a whole operator's network, not a single service. Matching is by
-operator + line number, so these have nothing to match against and appear in the
-report's `$unmatched`. Attaching them would require a policy decision (apply to
-*every* route of the operator), which is deliberately left to the caller rather
-than assumed.
+they apply to a whole operator's network. Some are the only fare a small operator
+has. Others are labelled as adult singles but are excess fares, donations or staff
+discounts, which would look like very cheap tickets. They are therefore left out
+unless you choose the products you want with `product_name` and set
+`operator_wide = TRUE`. They then go to the operator's routes that have no such
+ticket of their own and lie within the area of the fare. Passes are never matched.
 
 ### 7. One product/tariff per file is read
 

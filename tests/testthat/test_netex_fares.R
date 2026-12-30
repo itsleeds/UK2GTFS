@@ -324,3 +324,212 @@ test_that("gtfs_add_fares warns and returns GTFS unchanged when nothing matches"
                  "No NeTEx fare files matched")
   expect_identical(out, gtfs)
 })
+
+# --- linking fares to timetables --------------------------------------------
+
+# A parsed NeTEx object, as netex_read_fares() returns it
+make_fares <- function(noc, line, stops, amount = 2, user = "adult",
+                       trip = "single", direction = "inbound",
+                       from = "2026-01-01", file = paste0(noc, line, direction)) {
+  list(
+    meta = data.table::data.table(
+      file = file, operator_noc = noc, operator_name = noc,
+      line_id = NA_character_, line_public_code = line[1],
+      line_private_code = NA_character_, line_name = paste(noc, line[1]),
+      direction = direction, product_id = "p", product_name = paste(user, trip),
+      product_type = NA_character_, trip_type = trip, user_type = user,
+      user_name = user, currency = "GBP", valid_from = from,
+      valid_to = NA_character_, fare_kind = "zonal"),
+    lines = data.table::data.table(operator_noc = noc, line_public_code = line),
+    stops = data.table::data.table(stop_id = stops),
+    zones = data.table::data.table(zone_id = paste0("fs@", seq_along(stops)),
+                                   zone_name = stops, stop_id = stops),
+    prices = data.table::data.table(price_group = "b", amount = amount),
+    fares = data.table::data.table(from_zone = "fs@1", to_zone = "fs@2",
+                                   price_group = "b", amount = amount, dme_id = "d")
+  )
+}
+
+# A GTFS made as the Bus Open Data Service does it: its own agency_id, and the
+# operator code in agency_noc
+make_link_gtfs <- function() {
+  routes <- data.table::data.table(
+    route_id = c("r1", "r2", "r3", "r4", "r5"),
+    agency_id = c("OP1", "OP1", "OP2", "OP2", "OP3"),
+    route_short_name = c("5", "5", "61", "X98", "5"),
+    route_type = 3L)
+  on <- list(r1 = c("A1", "A2", "A3"), r2 = c("B1", "B2", "B3"),
+             r3 = c("C1", "C2"), r4 = c("D1", "D2", "D3", "D4"),
+             r5 = c("Z1", "Z2"))
+  list(
+    agency = data.table::data.table(
+      agency_id = c("OP1", "OP2", "OP3"), agency_name = c("One", "Two", "Three"),
+      agency_noc = c("AAAA", "BBBB", "CCCC")),
+    stops = data.table::data.table(stop_id = unlist(on, use.names = FALSE)),
+    routes = routes,
+    trips = data.table::data.table(route_id = c(names(on), "r1"),
+                                   trip_id = c(paste0("t", 1:5), "t6")),
+    stop_times = data.table::data.table(
+      trip_id = c(rep(paste0("t", 1:5), lengths(on)), rep("t6", 3)),
+      stop_id = c(unlist(on, use.names = FALSE), on$r1))
+  )
+}
+
+test_that("fares are matched by operator code and stops, not line number alone", {
+  gtfs <- make_link_gtfs()
+  # Operator AAAA has two lines numbered 5, and CCCC has another
+  m <- netex_match_routes(list(make_fares("AAAA", "5", c("A1", "A2"))), gtfs)
+  expect_equal(m$route_id, "r1")
+  expect_equal(m$match_type, "operator and line")
+
+  # one file can price several routes
+  m <- netex_match_routes(list(make_fares("AAAA", "5", c("A1", "B1"))), gtfs)
+  expect_setequal(m$route_id, c("r1", "r2"))
+
+  # an operator that isn't in the timetable doesn't take another's line
+  m <- netex_match_routes(list(make_fares("QQQQ", "5", c("Q1", "Q2"))), gtfs)
+  expect_false(m$matched)
+  expect_equal(m$reason, "operator not in the timetable")
+
+  # the right operator and number, but in another town
+  m <- netex_match_routes(list(make_fares("AAAA", "5", c("Q1", "Q2"))), gtfs)
+  expect_false(m$matched)
+  expect_equal(m$reason, "stops differ from the timetable")
+})
+
+test_that("line numbers match however they are written", {
+  expect_equal(netex_line_key(c("061", "x01", "X 1", "100", "1A", NA)),
+               c("61", "X1", "X1", "100", "1A", NA))
+  m <- netex_match_routes(list(make_fares("BBBB", "061", c("C1", "C2"))),
+                          make_link_gtfs())
+  expect_equal(m$route_id, "r3")
+  expect_equal(m$match_type, "operator and similar line")
+})
+
+test_that("fares under a sister company's code match on line and stops", {
+  gtfs <- make_link_gtfs()
+  # each direction covers half the stops, so neither would pass alone
+  both <- list(make_fares("GGGG", "X98", c("D1", "D2")),
+               make_fares("GGGG", "X98", c("D3", "D4"), direction = "outbound"))
+  m <- netex_match_routes(both, gtfs)
+  expect_equal(m$route_id, c("r4", "r4"))
+  expect_equal(m$match_type, rep("line and stops", 2))
+
+  expect_false(any(netex_match_routes(both[1], gtfs)$matched))
+
+  # never where the route has fares from its own operator
+  own <- make_fares("BBBB", "X98", c("D1", "D2"))
+  m <- netex_match_routes(c(both, list(own)), gtfs)
+  expect_equal(m$matched, c(FALSE, FALSE, TRUE))
+})
+
+test_that("singles for a whole operator go to lines without their own", {
+  gtfs <- make_link_gtfs()
+  whole <- make_fares("BBBB", NA_character_, c("C1", "C2", "D1", "D2", "D3", "D4"))
+  own <- make_fares("BBBB", "X98", c("D1", "D2"))
+  m <- netex_match_routes(list(whole), gtfs, operator_wide = TRUE)
+  expect_setequal(m$route_id, c("r3", "r4"))
+  expect_equal(unique(m$match_type), "operator-wide fare")
+
+  m <- netex_match_routes(list(whole, own), gtfs, operator_wide = TRUE)
+  expect_equal(m$route_id[m$idx == 1], "r3")
+
+  expect_false(any(netex_match_routes(list(whole), gtfs)$matched))
+
+  # a fare for part of the network, or a pass, isn't given to a whole route
+  part <- make_fares("BBBB", NA_character_, c("C1", "D1"))
+  expect_false(any(netex_match_routes(list(part), gtfs, operator_wide = TRUE)$matched))
+  pass <- make_fares("BBBB", NA_character_, c("C1", "C2"), trip = "multiple")
+  expect_false(any(netex_match_routes(list(pass), gtfs, operator_wide = TRUE)$matched))
+})
+
+test_that("files with the same name keep their own matches", {
+  nx <- list(a.xml = make_fares("AAAA", "5", c("A1", "A2")),
+             a.xml = make_fares("BBBB", "61", c("C1", "C2")))
+  m <- netex_match_routes(nx, make_link_gtfs())
+  expect_equal(m$idx, 1:2)
+  expect_equal(m$route_id, c("r1", "r3"))
+})
+
+test_that("the report counts fares and timetables that have no partner", {
+  nx <- list(make_fares("AAAA", "5", c("A1", "A2")),
+             make_fares("AAAA", "99", c("A1", "A2")),
+             make_fares("QQQQ", "7", c("Q1", "Q2")),
+             make_fares("BBBB", "61", c("C1", "C2"), user = "child"))
+  expect_message(r <- netex_fares_report(nx, make_link_gtfs(), user_type = "adult"),
+                 "timetables without fares: 4 / 5")
+  o <- r$overview
+  expect_equal(unname(o[c("lines_matched", "lines_unmatched")]), c(1, 2))
+  expect_equal(unname(o[c("routes", "routes_with_fares", "routes_without_fares")]), c(5, 1, 4))
+  expect_equal(unname(o["trips_with_fares_percent"]), 33.3)
+
+  f <- r$fares_without_timetable
+  expect_equal(f$reason[f$line_public_code == "99"], "line not in the operator's timetable")
+  expect_equal(f$reason[f$line_public_code == "7"], "operator not in the timetable")
+
+  w <- r$timetables_without_fares
+  why <- stats::setNames(w$reason, w$route_id)
+  expect_equal(why[["r3"]], "only other kinds of fare")
+  expect_equal(why[["r4"]], "line not in the operator's fares files")
+  expect_equal(why[["r5"]], "operator has no fares files")
+})
+
+test_that("prices given for each zone pair in the fare table are read", {
+  # Stagecoach's layout: no price bands, and separate zones for on and off
+  x <- netex_zonal_xml()
+  x <- x[!grepl("PriceGroup|GeographicalIntervalPrice|priceGroups", x) &
+           !duplicated(paste(x, cumsum(grepl("<priceGroups>", x)), seq_along(x)))]
+  x <- c(x[seq_len(max(grep("</fareProducts>", x)))],
+         '<fareTables><FareTable id="ft"><prices>',
+         '<DistanceMatrixElementPrice id="a"><Amount>2.7</Amount><DistanceMatrixElementRef ref="d1"/></DistanceMatrixElementPrice>',
+         '<DistanceMatrixElementPrice id="b"><Amount>3</Amount><DistanceMatrixElementRef ref="d2"/></DistanceMatrixElementPrice>',
+         '</prices></FareTable></fareTables>',
+         '</FareFrame></frames></CompositeFrame></dataObjects></PublicationDelivery>')
+  f <- file.path(tempfile("inline"), "FX_UK_TEST_LINE_FARE_42_I_Adult.xml")
+  dir.create(dirname(f))
+  writeLines(sub("Line 42 Outbound", "A - B", x), f)
+  nx <- netex_read_fares(f)
+  expect_equal(nx$meta$fare_kind, "zonal")
+  expect_equal(nx$meta$direction, "inbound")
+  expect_equal(nx$fares$amount[order(nx$fares$dme_id)], c(2.7, 3))
+  expect_equal(nx$lines, data.table::data.table(operator_noc = "TEST", line_public_code = "42"))
+})
+
+test_that("one zone id used for different stops gives two areas", {
+  gtfs <- make_link_gtfs()
+  nx <- list(make_fares("AAAA", "5", c("A1", "A2"), file = "a"),
+             make_fares("AAAA", "5", c("A2", "A3"), amount = 3, file = "b"))
+  nx[[2]]$meta$line_private_code <- "5A"
+  out <- gtfs_add_fares(gtfs, nx, fares_version = 2)
+  a <- out$stop_areas
+  expect_equal(max(table(a$area_id)), 1)
+  dear <- out$fare_leg_rules[grepl("_3$", out$fare_leg_rules$fare_product_id), ]
+  expect_equal(a$stop_id[a$area_id == dear$from_area_id], "A2")
+  expect_false(anyDuplicated(out$networks$network_id) > 0)
+})
+
+test_that("the newest version of a file is used", {
+  gtfs <- make_link_gtfs()
+  nx <- list(make_fares("AAAA", "5", c("A1", "A2"), amount = 2),
+             make_fares("AAAA", "5", c("A1", "A2"), amount = 2.5, from = "2026-09-01"))
+  expect_equal(gtfs_add_fares(gtfs, nx)$fare_attributes$price, 2.5)
+  expect_setequal(gtfs_add_fares(gtfs, nx, latest = FALSE)$fare_attributes$price, c(2, 2.5))
+})
+
+test_that("GTFS v1 keeps fares from files with boarding and alighting zones", {
+  gtfs <- make_link_gtfs()
+  x <- make_fares("AAAA", "5", c("A1", "A2"))
+  x$zones <- rbind(transform(x$zones, zone_id = paste0(zone_id, "@boarding")),
+                   transform(x$zones, zone_id = paste0(zone_id, "@alighting")))
+  x$fares$from_zone <- "fs@1@boarding"
+  x$fares$to_zone <- "fs@2@alighting"
+  out <- gtfs_add_fares(gtfs, list(x))
+  expect_equal(nrow(out$fare_rules), 1)
+  expect_true(all(c(out$fare_rules$origin_id, out$fare_rules$destination_id) %in% out$stops$zone_id))
+})
+
+test_that("fares can be chosen by several passenger types", {
+  nx <- list(make_fares("A", "1", "S", user = "adult"), make_fares("A", "1", "S", user = "anyone"),
+             make_fares("A", "1", "S", user = "child"))
+  expect_length(netex_filter_fares(nx, user_type = c("adult", "anyone")), 2)
+})

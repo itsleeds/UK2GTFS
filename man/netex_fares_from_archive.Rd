@@ -15,7 +15,8 @@ netex_fares_from_archive(
   trip_type = NULL,
   user_type = NULL,
   product_name = NULL,
-  direction = NULL
+  direction = NULL,
+  operator_wide = FALSE
 )
 }
 \arguments{
@@ -34,11 +35,14 @@ extracted (e.g. an operator name), passed to [netex_unzip()].}
 
 \item{exdir}{directory to extract into (default a temp folder).}
 
-\item{report}{logical, print a [netex_fares_report()] summary (default
-`TRUE`).}
+\item{report}{logical, print a [netex_fares_report()] summary of the chosen
+fares, with the number of fares that have no timetable and of timetables
+that have no fares (default `TRUE`).}
 
 \item{trip_type, user_type, product_name, direction}{optional fare-type filters
 passed to [gtfs_add_fares()].}
+
+\item{operator_wide}{logical, see [netex_match_routes()].}
 }
 \value{
 the GTFS object with fare tables added. The parsed NeTEx list and the
