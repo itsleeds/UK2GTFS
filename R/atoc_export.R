@@ -1,3 +1,56 @@
+#' Clean and deduplicate ATOC stop lookup data
+#'
+#' Drops stops missing a valid `stop_id` or finite coordinates, optionally
+#' fills missing `stop_name` values with `stop_id`, rounds coordinates to
+#' 5 decimal places, and deduplicates by `stop_id` (preferring rows that
+#' carry a non-empty `stop_code`).
+#'
+#' @param stops data.frame or data.table of stop locations
+#' @param fill_names logical; if TRUE (default), replace missing/blank
+#'   `stop_name` values with `stop_id`
+#' @return data.frame with unique, located stops
+#' @noRd
+clean_atoc_stops <- function(stops, fill_names = TRUE) {
+  stops <- as.data.frame(stops, stringsAsFactors = FALSE)
+  if ("geometry" %in% names(stops)) {
+    stops$geometry <- NULL
+  }
+  if (nrow(stops) == 0L) {
+    return(stops)
+  }
+
+  stops$stop_id <- trimws(as.character(stops$stop_id), which = "right")
+  valid_id <- !is.na(stops$stop_id) & nzchar(stops$stop_id)
+
+  lat <- suppressWarnings(as.numeric(stops$stop_lat))
+  lon <- suppressWarnings(as.numeric(stops$stop_lon))
+  valid_coords <- is.finite(lat) & is.finite(lon)
+  stops$stop_lat <- round(lat, 5)
+  stops$stop_lon <- round(lon, 5)
+
+  stops <- stops[valid_id & valid_coords, , drop = FALSE]
+  if (nrow(stops) == 0L) {
+    return(stops)
+  }
+
+  if (!"stop_name" %in% names(stops)) {
+    stops$stop_name <- stops$stop_id
+  } else {
+    stops$stop_name <- trimws(as.character(stops$stop_name), which = "right")
+    if (fill_names) {
+      missing_name <- is.na(stops$stop_name) | !nzchar(stops$stop_name)
+      stops$stop_name[missing_name] <- stops$stop_id[missing_name]
+    }
+  }
+
+  # Prefer rows with a non-missing stop_code and non-missing stop_name when
+  # deduplicating duplicate TIPLOCs (e.g. ESJLEDS in tiplocs).
+  stops <- dedupe_stops_by_id(stops)
+  rownames(stops) <- NULL
+  stops
+}
+
+
 #' Export ATOC stations as GTFS stops.txt
 #'
 #' @details
@@ -12,8 +65,12 @@
 #'
 station2stops <- function(station, TI) {
 
-  # Discard Unneded Columns
-  TI <- TI[, c("TIPLOC code", "NALCO", "TPS Description", "CRS Code")]
+  # Discard Unneeded Columns (retain Description as name fallback if present)
+  ti_cols <- intersect(
+    c("TIPLOC code", "NALCO", "TPS Description", "CRS Code", "Description"),
+    names(TI)
+  )
+  TI <- as.data.frame(TI, stringsAsFactors = FALSE)[, ti_cols, drop = FALSE]
   station <- station[, c(
     "Station Name", "CATE Interchange status", "TIPLOC Code",
     "CRS Code", "geometry"
@@ -21,13 +78,18 @@ station2stops <- function(station, TI) {
 
   jnd <- dplyr::left_join(TI, station, by = c("TIPLOC code" = "TIPLOC Code"))
   station.extra <- station[!station$`TIPLOC Code` %in% jnd$`TIPLOC code`, ]
-  station.extra$`TIPLOC code` <- station.extra$`TIPLOC Code`
-  station.extra$NALCO <- NA
-  station.extra$`CRS Code.y` <- station.extra$`CRS Code`
-  station.extra$`TPS Description` <- NA
-  station.extra$`CRS Code.x` <- NA
-  station.extra <- station.extra[, names(jnd)]
-  jnd <- suppressWarnings(dplyr::bind_rows(jnd, station.extra))
+  if (nrow(station.extra) > 0L) {
+    station.extra$`TIPLOC code` <- station.extra$`TIPLOC Code`
+    station.extra$NALCO <- NA
+    station.extra$`CRS Code.y` <- station.extra$`CRS Code`
+    station.extra$`TPS Description` <- NA
+    station.extra$`CRS Code.x` <- NA
+    if ("Description" %in% names(jnd)) {
+      station.extra$Description <- NA
+    }
+    station.extra <- station.extra[, names(jnd)]
+    jnd <- suppressWarnings(dplyr::bind_rows(jnd, station.extra))
+  }
 
   jnd$geometry <- sf::st_sfc(jnd$geometry)
   jnd <- sf::st_sf(jnd)
@@ -39,37 +101,51 @@ station2stops <- function(station, TI) {
   jnd$name <- ifelse(is.na(jnd$`TPS Description`), jnd$`Station Name`,
     jnd$`TPS Description`
   )
+  if ("Description" %in% names(jnd)) {
+    jnd$name <- ifelse(is.na(jnd$name), jnd$Description, jnd$name)
+  }
+  jnd$name <- ifelse(is.na(jnd$name) | !nzchar(trimws(jnd$name)),
+    jnd$`TIPLOC code`, jnd$name
+  )
 
   stops <- jnd[, c("CRS", "TIPLOC code", "name")]
   stops <- stops[!sf::st_is_empty(stops), ]
 
-  stops.final <- stops
+  if (nrow(stops) == 0L) {
+    stops.final <- data.frame(
+      stop_id = character(),
+      stop_code = character(),
+      stop_name = character(),
+      stop_lat = numeric(),
+      stop_lon = numeric(),
+      stringsAsFactors = FALSE
+    )
+  } else {
+    stops.final <- as.data.frame(stops)
+    stops.final$geometry <- sf::st_sfc(stops.final$geometry)
+    stops.final <- sf::st_sf(stops.final)
+    sf::st_crs(stops.final) <- 4326
+    stops.final <- stops.final[, c("TIPLOC code", "CRS", "name", "geometry")]
 
-  stops.final <- as.data.frame(stops.final)
-  stops.final$geometry <- sf::st_sfc(stops.final$geometry)
-  stops.final <- sf::st_sf(stops.final)
-  sf::st_crs(stops.final) <- 4326
-  stops.final <- stops.final[, c("TIPLOC code", "CRS", "name", "geometry")]
+    # reorder and rename to match GTFS stops.txt
+    names(stops.final) <- c("stop_id", "stop_code", "stop_name", "geometry")
+    coords <- sf::st_coordinates(stops.final)
+    stops.final$stop_lat <- coords[, 2]
+    stops.final$stop_lon <- coords[, 1]
+    stops.final <- as.data.frame(stops.final)
+    stops.final$geometry <- NULL
+    stops.final <- clean_atoc_stops(stops.final)
+  }
 
-  # recorder the match the GTFS stops.txt
-  names(stops.final) <- c("stop_id", "stop_code", "stop_name", "geometry")
-  coords <- sf::st_coordinates(stops.final)
-  stops.final$stop_lat <- coords[, 2]
-  stops.final$stop_lon <- coords[, 1]
-  # sub metre precison is sufficent
-  stops.final$stop_lat <- round(stops.final$stop_lat, 5)
-  stops.final$stop_lon <- round(stops.final$stop_lon, 5)
-  stops.final <- as.data.frame(stops.final)
-  stops.final$geometry <- NULL
-
-  # Built tiploc to CRS lookup
+  # Build tiploc to CRS lookup
   lookup <- as.data.frame(jnd)
   lookup <- lookup[, c("TIPLOC code", "CRS")]
   lookup$match <- ifelse(is.na(lookup$CRS), lookup$`TIPLOC code`, lookup$CRS)
   lookup <- lookup[, c("TIPLOC code", "match")]
   names(lookup) <- c("TIPLOC", "match")
-
-
+  lookup <- lookup[order(lookup$match == lookup$TIPLOC), , drop = FALSE]
+  lookup <- lookup[!duplicated(lookup$TIPLOC), , drop = FALSE]
+  rownames(lookup) <- NULL
 
   results <- list(stops.final, lookup)
   names(results) <- c("stops", "lookup")
@@ -166,23 +242,31 @@ station2transfers <- function(station, flf) {
 #' @noRd
 #'
 longnames <- function(routes, stop_times, stops) {
+  if (nrow(routes) == 0L || nrow(stop_times) == 0L) {
+    routes <- data.table::as.data.table(routes)
+    routes[, `:=`(route_long_name = character(0), route_short_name = character(0))]
+    return(routes)
+  }
 
   stop_times_sub <- dplyr::group_by(stop_times, trip_id)
   stop_times_sub <- dplyr::summarise(stop_times_sub,
-    schedule = unique(schedule),
-    stop_id_a = stop_id[stop_sequence == 1],
-    # seq = min(stop_sequence),
-    stop_id_b = stop_id[stop_sequence == max(stop_sequence)]  )
+    schedule = schedule[1],
+    stop_id_a = stop_id[which.min(stop_sequence)],
+    stop_id_b = stop_id[which.max(stop_sequence)],
+    .groups = "drop"
+  )
+
+  stops_names <- stops[!duplicated(stops$stop_id), c("stop_id", "stop_name")]
 
   # Add names for `stop_id_[a|b]` as `stop_name_[a|b]`
   stop_times_sub <- dplyr::left_join(
     stop_times_sub,
-    dplyr::rename(stops[, c("stop_id", "stop_name")], stop_name_a = stop_name),
+    dplyr::rename(stops_names, stop_name_a = stop_name),
     by = c("stop_id_a" = "stop_id"))
 
   stop_times_sub <- dplyr::left_join(
     stop_times_sub,
-    dplyr::rename(stops[, c("stop_id", "stop_name")], stop_name_b = stop_name),
+    dplyr::rename(stops_names, stop_name_b = stop_name),
     by = c("stop_id_b" = "stop_id"))
 
   stop_times_sub$route_long_name <- paste0("from ",

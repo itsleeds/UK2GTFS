@@ -55,7 +55,7 @@ nr2gtfs <- function(path_in,
 
   agency = getCachedAgencyData( agency )
 
-  stops = getCachedLocationData( locations )
+  stops = clean_atoc_stops(getCachedLocationData( locations ))
 
   # Is input a zip or a folder
   if (!grepl(".gz", path_in)) {
@@ -85,7 +85,7 @@ nr2gtfs <- function(path_in,
     "arrival_time", "departure_time", "stop_id", "stop_sequence", "Activity", "rowID", "schedule")
 
   # remove any unused stops
-  stops <- stops[stops$stop_id %in% stop_times$stop_id, ]
+  stops <- stops[stops$stop_id %in% stop_times$stop_id, , drop = FALSE]
 
   if ( nrow(stops)<=0 )
   {
@@ -104,10 +104,8 @@ nr2gtfs <- function(path_in,
   )
   rm(schedule)
 
-  # TODO: check for stop_times that are not valid stops
-
   timetables$agency <- agency
-  timetables$stops <- stops
+  timetables$stops <- stops[stops$stop_id %in% timetables$stop_times$stop_id, , drop = FALSE]
 
   # Build Shapes
   if (shapes) {
