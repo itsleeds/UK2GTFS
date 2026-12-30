@@ -64,7 +64,8 @@ fares specification and GTFS-Fares-v2.</p>
 <span>  product_name <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  direction <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  latest <span class="op">=</span> <span class="cn">TRUE</span>,</span>
-<span>  operator_wide <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  operator_wide <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  travel_date <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Sys.time.html" class="external-link">Sys.Date</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -97,13 +98,20 @@ they will all be emitted but GTFS v1 cannot distinguish passenger types.</p></dd
 
 <dt id="arg-latest">latest<a class="anchor" aria-label="anchor" href="#arg-latest"></a></dt>
 <dd><p>logical, where there are several versions of the fares for one
-operator, line, direction and product, use only the one with the latest
-start date? Default `TRUE`.</p></dd>
+operator, line, direction and product, use only the newest one in force on
+`travel_date`? Default `TRUE`. If none is in force, the last one to have
+started is used, or else the first one to start.</p></dd>
 
 
 <dt id="arg-operator-wide">operator_wide<a class="anchor" aria-label="anchor" href="#arg-operator-wide"></a></dt>
 <dd><p>logical, give singles and returns that name no line to
 the operator's routes? Default `FALSE`, see [netex_match_routes()].</p></dd>
+
+
+<dt id="arg-travel-date">travel_date<a class="anchor" aria-label="anchor" href="#arg-travel-date"></a></dt>
+<dd><p>Date or character (`"YYYY-MM-DD"`), the day the fares are
+for when `latest = TRUE`. Default today, so set it to get the same result
+from the same files later.</p></dd>
 
 </dl></div>
     <div class="section level2">

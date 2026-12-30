@@ -69,6 +69,26 @@
 - [`gtfs_validate_internal()`](https://itsleeds.github.io/UK2GTFS/reference/gtfs_validate_internal.md)
   accepts `fare_media_type = 3` (contactless bank cards), which GTFS
   Fares v2 allows.
+- [`gtfs_add_fares()`](https://itsleeds.github.io/UK2GTFS/reference/gtfs_add_fares.md)
+  and
+  [`netex_fares_from_archive()`](https://itsleeds.github.io/UK2GTFS/reference/netex_fares_from_archive.md)
+  no longer replace the bus fares in force with ones that start later.
+  The new `travel_date` argument, today by default, sets the day the
+  fares are for.
+- Bus fares can be added in Fares v2 to a GTFS that already has fares,
+  such as those from
+  [`gtfs_add_tfl_fares()`](https://itsleeds.github.io/UK2GTFS/reference/gtfs_add_tfl_fares.md).
+  Before, `rider_categories` could have two “adult” rows and two
+  defaults, which is not valid. Routes that already have Fares v2 fares
+  from another source keep them, with a warning.
+- [`gtfs_clean()`](https://itsleeds.github.io/UK2GTFS/reference/gtfs_clean.md)
+  and
+  [`gtfs_deduplicate()`](https://itsleeds.github.io/UK2GTFS/reference/gtfs_deduplicate.md)
+  no longer stop with “numbers of columns of arguments do not match” on
+  a GTFS made by
+  [`gtfs_merge()`](https://itsleeds.github.io/UK2GTFS/reference/gtfs_merge.md)
+  from the results of
+  [`transxchange2gtfs()`](https://itsleeds.github.io/UK2GTFS/reference/transxchange2gtfs.md).
 
 ## UK2GTFS 0.4.2
 

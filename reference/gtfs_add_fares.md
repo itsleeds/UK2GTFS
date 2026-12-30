@@ -17,7 +17,8 @@ gtfs_add_fares(
   product_name = NULL,
   direction = NULL,
   latest = TRUE,
-  operator_wide = FALSE
+  operator_wide = FALSE,
+  travel_date = Sys.Date()
 )
 ```
 
@@ -48,13 +49,20 @@ gtfs_add_fares(
 - latest:
 
   logical, where there are several versions of the fares for one
-  operator, line, direction and product, use only the one with the
-  latest start date? Default \`TRUE\`.
+  operator, line, direction and product, use only the newest one in
+  force on \`travel_date\`? Default \`TRUE\`. If none is in force, the
+  last one to have started is used, or else the first one to start.
 
 - operator_wide:
 
   logical, give singles and returns that name no line to the operator's
   routes? Default \`FALSE\`, see \[netex_match_routes()\].
+
+- travel_date:
+
+  Date or character (\`"YYYY-MM-DD"\`), the day the fares are for when
+  \`latest = TRUE\`. Default today, so set it to get the same result
+  from the same files later.
 
 ## Value
 

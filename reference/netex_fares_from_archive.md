@@ -22,7 +22,8 @@ netex_fares_from_archive(
   user_type = NULL,
   product_name = NULL,
   direction = NULL,
-  operator_wide = FALSE
+  operator_wide = FALSE,
+  travel_date = Sys.Date()
 )
 ```
 
@@ -68,6 +69,10 @@ netex_fares_from_archive(
 - operator_wide:
 
   logical, see \[netex_match_routes()\].
+
+- travel_date:
+
+  the day the fares are for, see \[gtfs_add_fares()\].
 
 ## Value
 

@@ -52,6 +52,11 @@
 <code><a href="../reference/gtfs_validate_internal.html">gtfs_validate_internal()</a></code> checks <code>fare_leg_join_rules</code> and the timeframes in <code>fare_leg_rules</code>. <code><a href="../reference/gtfs_clip.html">gtfs_clip()</a></code> and <code><a href="../reference/gtfs_force_valid.html">gtfs_force_valid()</a></code> keep calendar services that only fare timeframes use, and <code><a href="../reference/gtfs_clip.html">gtfs_clip()</a></code> keeps agencies that only fares use.</li>
 <li>
 <code><a href="../reference/gtfs_validate_internal.html">gtfs_validate_internal()</a></code> accepts <code>fare_media_type = 3</code> (contactless bank cards), which GTFS Fares v2 allows.</li>
+<li>
+<code><a href="../reference/gtfs_add_fares.html">gtfs_add_fares()</a></code> and <code><a href="../reference/netex_fares_from_archive.html">netex_fares_from_archive()</a></code> no longer replace the bus fares in force with ones that start later. The new <code>travel_date</code> argument, today by default, sets the day the fares are for.</li>
+<li>Bus fares can be added in Fares v2 to a GTFS that already has fares, such as those from <code><a href="../reference/gtfs_add_tfl_fares.html">gtfs_add_tfl_fares()</a></code>. Before, <code>rider_categories</code> could have two “adult” rows and two defaults, which is not valid. Routes that already have Fares v2 fares from another source keep them, with a warning.</li>
+<li>
+<code><a href="../reference/gtfs_clean.html">gtfs_clean()</a></code> and <code><a href="../reference/gtfs_deduplicate.html">gtfs_deduplicate()</a></code> no longer stop with “numbers of columns of arguments do not match” on a GTFS made by <code><a href="../reference/gtfs_merge.html">gtfs_merge()</a></code> from the results of <code><a href="../reference/transxchange2gtfs.html">transxchange2gtfs()</a></code>.</li>
 </ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.4.2" id="uk2gtfs-042">UK2GTFS 0.4.2<a class="anchor" aria-label="anchor" href="#uk2gtfs-042"></a></h2>

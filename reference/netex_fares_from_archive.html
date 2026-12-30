@@ -73,7 +73,8 @@ GTFS object. Equivalent to calling [netex_unzip()],
 <span>  user_type <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  product_name <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  direction <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  operator_wide <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  operator_wide <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  travel_date <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Sys.time.html" class="external-link">Sys.Date</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -121,6 +122,10 @@ passed to [gtfs_add_fares()].</p></dd>
 
 <dt id="arg-operator-wide">operator_wide<a class="anchor" aria-label="anchor" href="#arg-operator-wide"></a></dt>
 <dd><p>logical, see [netex_match_routes()].</p></dd>
+
+
+<dt id="arg-travel-date">travel_date<a class="anchor" aria-label="anchor" href="#arg-travel-date"></a></dt>
+<dd><p>the day the fares are for, see [gtfs_add_fares()].</p></dd>
 
 </dl></div>
     <div class="section level2">
