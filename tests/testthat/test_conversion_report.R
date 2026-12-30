@@ -96,6 +96,15 @@ test_that("reports are built, combined on merge, and written", {
   expect_equal(nrow(m$files), 4)
   expect_true("gtfs_merge" %in% m$steps$step)
 
+  # and later steps can still be added to the merged report
+  merged <- g
+  attr(merged, "conversion_report") <- m
+  merged <- conversion_report_step(merged, "gtfs_clean", "cleaned", 1)
+  steps <- conversion_report(merged)$steps
+  expect_equal(nrow(steps), nrow(m$steps) + 1)
+  expect_equal(steps$step[nrow(steps)], "gtfs_clean")
+  expect_equal(steps$part[nrow(steps)], "")
+
   out <- tempfile("rep")
   on.exit(unlink(out, recursive = TRUE))
   paths <- write_conversion_report(g2, out)

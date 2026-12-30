@@ -112,9 +112,11 @@ conversion_report_new <- function(settings) {
 conversion_report_step <- function(gtfs, step, detail, n = NA_real_) {
   r <- attr(gtfs, "conversion_report")
   if (is.null(r)) return(gtfs)
-  r$steps <- rbind(r$steps, data.frame(step = step, detail = detail,
-                                       n = as.numeric(n),
-                                       stringsAsFactors = FALSE))
+  new <- data.frame(step = step, detail = detail, n = as.numeric(n),
+                    stringsAsFactors = FALSE)
+  # a merged feed's steps also say which part they came from
+  if ("part" %in% names(r$steps)) new <- cbind(part = "", new)
+  r$steps <- rbind(r$steps, new)
   attr(gtfs, "conversion_report") <- r
   gtfs
 }

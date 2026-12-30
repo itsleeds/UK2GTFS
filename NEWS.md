@@ -39,6 +39,16 @@
   only fares use.
 * `gtfs_validate_internal()` accepts `fare_media_type = 3` (contactless bank
   cards), which GTFS Fares v2 allows.
+* `gtfs_add_fares()` and `netex_fares_from_archive()` no longer replace the bus
+  fares in force with ones that start later. The new `travel_date` argument,
+  today by default, sets the day the fares are for.
+* Bus fares can be added in Fares v2 to a GTFS that already has fares, such as
+  those from `gtfs_add_tfl_fares()`. Before, `rider_categories` could have two
+  "adult" rows and two defaults, which is not valid. Routes that already have
+  Fares v2 fares from another source keep them, with a warning.
+* `gtfs_clean()` and `gtfs_deduplicate()` no longer stop with "numbers of columns
+  of arguments do not match" on a GTFS made by `gtfs_merge()` from the results of
+  `transxchange2gtfs()`.
 
 # UK2GTFS 0.4.2
 

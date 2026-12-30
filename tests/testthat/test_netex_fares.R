@@ -565,11 +565,67 @@ test_that("the newest version of a file is used", {
   nx <- list(make_fares("AAAA", "5", c("A1", "A2"), amount = 2),
              make_fares("AAAA", "5", c("A1", "A2"), amount = 2.5, from = "2026-09-01"))
   suppressWarnings({
-    newest <- gtfs_add_fares(gtfs, nx)
+    newest <- gtfs_add_fares(gtfs, nx, travel_date = "2026-10-01")
     all <- gtfs_add_fares(gtfs, nx, latest = FALSE)
   })
   expect_equal(newest$fare_attributes$price, 2.5)
   expect_setequal(all$fare_attributes$price, c(2, 2.5))
+})
+
+test_that("fares that start later do not replace those in force", {
+  gtfs <- make_link_gtfs()
+  fare <- function(amount, from, to = NA_character_) {
+    x <- make_fares("AAAA", "5", c("A1", "A2"), amount = amount, from = from)
+    x$meta$valid_to <- to
+    x
+  }
+  price <- function(nx, date) {
+    suppressWarnings(gtfs_add_fares(gtfs, nx, travel_date = date))$fare_attributes$price
+  }
+  nx <- list(fare(3, "2027-06-01T00:00:00"), fare(2, "2026-01-01T00:00:00"),
+             fare(1, "2025-01-01T00:00:00"))
+  expect_equal(price(nx, "2026-12-30"), 2)
+  expect_equal(price(nx, as.Date("2027-06-01")), 3)
+  # none has started: the first to start
+  expect_equal(price(nx, "2024-01-01"), 1)
+  # a short offer that has ended gives way to the fare still in force
+  nx <- list(fare(2, "2026-01-01"), fare(1, "2026-07-01", "2026-08-31T23:59:59"))
+  expect_equal(price(nx, "2026-08-31"), 1)
+  expect_equal(price(nx, "2026-09-01"), 2)
+  # all have ended: the last to start
+  nx <- list(fare(2, "2025-01-01", "2025-06-30"), fare(3, "2025-07-01", "2025-12-31"))
+  expect_equal(price(nx, "2026-12-30"), 3)
+  # no start date counts as already started
+  nx <- list(fare(2, NA_character_), fare(3, "2027-06-01"))
+  expect_equal(price(nx, "2026-12-30"), 2)
+  expect_error(gtfs_add_fares(gtfs, nx, travel_date = NA), "single date")
+})
+
+test_that("Fares v2 can be added to a GTFS that already has fares", {
+  gtfs <- make_link_gtfs()
+  adult <- list(make_fares("AAAA", "5", c("A1", "A2")))
+  child <- list(make_fares("BBBB", "61", c("C1", "C2"), amount = 1, user = "child"))
+  add <- function(g, nx) suppressWarnings(gtfs_add_fares(g, nx, fares_version = 2))
+  out <- add(add(gtfs, adult), child)
+  expect_equal(out$rider_categories$rider_category_id, c("adult", "child"))
+  expect_equal(out$rider_categories$is_default_fare_category, c(1L, 0L))
+
+  # another source's "adult", and its default, are kept
+  gtfs$rider_categories <- data.table::data.table(
+    rider_category_id = c("any", "adult"), rider_category_name = c("Any", "Adults"),
+    is_default_fare_category = c(1L, 0L))
+  out <- add(gtfs, c(adult, child))
+  expect_equal(out$rider_categories$rider_category_id, c("any", "adult", "child"))
+  expect_equal(out$rider_categories$rider_category_name[2], "Adults")
+  expect_equal(out$rider_categories$is_default_fare_category, c(1L, 0L, 0L))
+
+  # a route that another source has priced keeps that source's network
+  gtfs$route_networks <- data.table::data.table(network_id = "other", route_id = "r3")
+  expect_warning(gtfs_add_fares(gtfs, c(adult, child), fares_version = 2),
+                 "already have Fares v2 fares from another source")
+  out <- add(gtfs, c(adult, child))
+  expect_equal(out$route_networks$route_id, c("r3", "r1"))
+  expect_equal(out$route_networks$network_id, c("other", "net_r1"))
 })
 
 test_that("GTFS v1 keeps fares from files with boarding and alighting zones", {
