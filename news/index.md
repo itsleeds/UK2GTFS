@@ -36,6 +36,19 @@
   `check-standard.yaml` and added R-hub v2 workflow
   `.github/workflows/rhub.yaml`) and `cran-comments.md`.
 
+### Bug fixes
+
+- [`transxchange2gtfs()`](https://itsleeds.github.io/UK2GTFS/reference/transxchange2gtfs.md)
+  reads the times vehicle journeys give themselves
+  (`VehicleJourneyTimingLink`), which replace their journey pattern’s.
+  Many Bus Open Data Service files give a zero `RunTime` on every link
+  of the pattern and the real times only there, so every stop of those
+  trips had the same time: 47% of trips in and around West Yorkshire in
+  October 2026, among them all of First’s and Transdev’s. Running times,
+  wait times and activities are read, and a journey that refers to
+  another (`VehicleJourneyRef`) takes that journey’s. It also warns how
+  many trips have no running time at all.
+
 ### New features
 
 - New
