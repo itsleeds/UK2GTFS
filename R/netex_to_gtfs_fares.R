@@ -54,23 +54,38 @@ netex_matched_rows <- function(match_tbl) {
 }
 
 
-#' Keep the newest of several versions of the same fares
+#' Keep one of several versions of the same fares
 #'
-#' An archive often has last month's and this month's file for a line. Files are
-#' versions of each other when the operator, line, direction and product are the
-#' same, and the one with the latest start date is kept.
+#' An archive often has last month's and this month's file for a line, and next
+#' month's if the operator publishes early. Files are versions of each other
+#' when the operator, line, direction and product are the same. The version in
+#' force on `travel_date` with the latest start date is kept. If none is in
+#' force, it is the last one to have started, or else the first one to start.
 #' @param netex_list list of parsed NeTEx fare objects.
+#' @param travel_date Date, the day the fares are for.
 #' @noRd
-netex_latest_fares <- function(netex_list) {
+netex_latest_fares <- function(netex_list, travel_date = Sys.Date()) {
   if (length(netex_list) < 2) return(netex_list)
   m <- data.table::rbindlist(lapply(unname(netex_list), `[[`, "meta"), fill = TRUE)
   key <- do.call(paste, c(m[, c("operator_noc", "line_id", "line_private_code", "line_name",
                                 "direction", "product_id", "product_name", "trip_type",
                                 "user_type")], sep = "|"))
-  from <- substr(m$valid_from, 1, 10)
-  from[is.na(from)] <- ""
-  newest <- tapply(from, key, max)
-  netex_list[from == newest[key]]
+  # dates are ISO 8601, so they sort as numbers once the dashes are removed
+  day <- function(x) as.numeric(gsub("-", "", substr(as.character(x), 1, 10)))
+  today <- day(travel_date)
+  from <- day(m$valid_from)
+  from[is.na(from)] <- 0
+  to <- day(m$valid_to)
+  to[is.na(to)] <- Inf
+  started <- from <= today
+  # 3: in force, 2: ended, 1: not started
+  state <- ifelse(started, ifelse(to >= today, 3, 2), 1)
+  # among those not started the earliest is best, otherwise the latest
+  start <- ifelse(started, from, -from)
+  best_state <- tapply(state, key, max)[key]
+  start[state != best_state] <- -Inf
+  best_start <- tapply(start, key, max)[key]
+  netex_list[state == best_state & start == best_start]
 }
 
 
@@ -163,6 +178,7 @@ netex_zones_norm <- function(zones) {
 #' @param trip_type,user_type,product_name,direction optional fare-type filters
 #'   passed to [gtfs_add_fares()].
 #' @param operator_wide logical, see [netex_match_routes()].
+#' @param travel_date the day the fares are for, see [gtfs_add_fares()].
 #' @return the GTFS object with fare tables added. The parsed NeTEx list and the
 #'   report are attached as attributes `"netex"` and `"report"` for inspection.
 #' @export
@@ -177,7 +193,8 @@ netex_fares_from_archive <- function(archive,
                                      user_type = NULL,
                                      product_name = NULL,
                                      direction = NULL,
-                                     operator_wide = FALSE) {
+                                     operator_wide = FALSE,
+                                     travel_date = Sys.Date()) {
   xmls <- netex_unzip(archive, exdir = exdir, pattern = pattern)
   message("Reading ", length(xmls), " NeTEx fare files on ", ncores, " core(s)")
   netex <- netex_read_fares_multiple(xmls, ncores = ncores)
@@ -189,7 +206,8 @@ netex_fares_from_archive <- function(archive,
   gtfs <- gtfs_add_fares(gtfs, netex, fares_version = fares_version,
                          trip_type = trip_type, user_type = user_type,
                          product_name = product_name, direction = direction,
-                         operator_wide = operator_wide)
+                         operator_wide = operator_wide,
+                         travel_date = travel_date)
   attr(gtfs, "netex") <- netex
   attr(gtfs, "report") <- rep
   gtfs
@@ -215,8 +233,12 @@ netex_fares_from_archive <- function(archive,
 #'   `trip_type = "single", user_type = "adult"`); if several products remain
 #'   they will all be emitted but GTFS v1 cannot distinguish passenger types.
 #' @param latest logical, where there are several versions of the fares for one
-#'   operator, line, direction and product, use only the one with the latest
-#'   start date? Default `TRUE`.
+#'   operator, line, direction and product, use only the newest one in force on
+#'   `travel_date`? Default `TRUE`. If none is in force, the last one to have
+#'   started is used, or else the first one to start.
+#' @param travel_date Date or character (`"YYYY-MM-DD"`), the day the fares are
+#'   for when `latest = TRUE`. Default today, so set it to get the same result
+#'   from the same files later.
 #' @param operator_wide logical, give singles and returns that name no line to
 #'   the operator's routes? Default `FALSE`, see [netex_match_routes()].
 #' @return the GTFS object with fare tables added. There is a warning if some of
@@ -232,7 +254,12 @@ gtfs_add_fares <- function(gtfs,
                            product_name = NULL,
                            direction = NULL,
                            latest = TRUE,
-                           operator_wide = FALSE) {
+                           operator_wide = FALSE,
+                           travel_date = Sys.Date()) {
+  travel_date <- as.Date(travel_date)
+  if (length(travel_date) != 1 || is.na(travel_date)) {
+    stop("travel_date must be a single date")
+  }
   all_fares <- netex_list
   netex_list <- netex_filter_fares(netex_list,
                                    trip_type = trip_type,
@@ -243,7 +270,7 @@ gtfs_add_fares <- function(gtfs,
     warning("No NeTEx fare files matched the requested filters; GTFS unchanged.")
     return(gtfs)
   }
-  if (latest) netex_list <- netex_latest_fares(netex_list)
+  if (latest) netex_list <- netex_latest_fares(netex_list, travel_date)
 
   if (fares_version == 1) {
     gtfs_add_fares_v1(gtfs, netex_list, operator_wide = operator_wide,
@@ -430,6 +457,18 @@ gtfs_add_fares_v2 <- function(gtfs, netex_list,
   netex_warn_gaps(match_tbl, netex_list, gtfs, all_fares)
   name_areas <- netex_area_namer()
 
+  # a route may be in only one network, so leave alone those that another
+  # source, such as gtfs_add_tfl_fares(), has already priced
+  others <- gtfs$route_networks
+  others <- others$route_id[others$network_id != paste0("net_", others$route_id)]
+  priced <- links$route_id %in% others
+  if (any(priced)) {
+    warning(length(unique(links$route_id[priced])), " route(s) already have ",
+            "Fares v2 fares from another source, which are kept, e.g. route_id ",
+            links$route_id[priced][1], call. = FALSE)
+    links <- links[!priced, ]
+  }
+
   areas <- list()
   stop_areas <- list()
   networks <- list()
@@ -541,14 +580,9 @@ gtfs_add_fares_v2 <- function(gtfs, netex_list,
   fare_products <- fare_products[fare_products$fare_product_id %in% fare_leg_rules$fare_product_id, ]
 
   # rider_category_id must be unique (names for the same user type vary between
-  # files, so unique() alone can leave duplicate ids), and GTFS Fares v2
-  # requires exactly one category to be flagged as the default
+  # files, so unique() alone can leave duplicate ids)
   rider_categories <- unique(data.table::rbindlist(rider_categories, fill = TRUE))
   rider_categories <- rider_categories[!duplicated(rider_categories$rider_category_id), ]
-  rider_categories$is_default_fare_category <- 0L
-  default_idx <- match("adult", rider_categories$rider_category_id)
-  if (is.na(default_idx)) default_idx <- 1L
-  rider_categories$is_default_fare_category[default_idx] <- 1L
 
   gtfs$areas <- rbind_fares(gtfs$areas, areas)
   gtfs$stop_areas <- rbind_fares(gtfs$stop_areas, stop_areas)
@@ -556,11 +590,30 @@ gtfs_add_fares_v2 <- function(gtfs, netex_list,
   networks <- networks[!duplicated(networks$network_id), ]
   gtfs$networks <- rbind_fares(gtfs$networks, networks)
   gtfs$route_networks <- rbind_fares(gtfs$route_networks, unique(data.table::rbindlist(route_networks, fill = TRUE)))
-  gtfs$rider_categories <- rbind_fares(gtfs$rider_categories, rider_categories)
+  gtfs$rider_categories <- netex_add_riders(gtfs$rider_categories, rider_categories)
   gtfs$fare_media <- rbind_fares(gtfs$fare_media, fare_media)
   gtfs$fare_products <- rbind_fares(gtfs$fare_products, fare_products)
   gtfs$fare_leg_rules <- rbind_fares(gtfs$fare_leg_rules, fare_leg_rules)
   gtfs
+}
+
+
+#' Add rider categories to those a GTFS already has
+#'
+#' Fares from another source, such as [gtfs_add_tfl_fares()], can already have
+#' an "adult" category. Existing categories are kept as they are, and GTFS
+#' Fares v2 requires exactly one to be the default.
+#' @param existing rider_categories table or NULL
+#' @param new table of rider_category_id and rider_category_name
+#' @noRd
+netex_add_riders <- function(existing, new) {
+  new <- new[!new$rider_category_id %in% as.character(existing$rider_category_id), ]
+  out <- rbind_fares(existing, new)
+  default <- which(out$is_default_fare_category %in% 1)[1]
+  if (is.na(default)) default <- match("adult", out$rider_category_id)
+  if (is.na(default)) default <- 1L
+  out$is_default_fare_category <- as.integer(seq_len(nrow(out)) == default)
+  out
 }
 
 
