@@ -74,6 +74,47 @@ descendant_counts_and_text <- function(container, tag) {
   list(k = k, txt = txt)
 }
 
+#' Per-container count, text, and parent element name ("WorkingDays"/"Holidays")
+#' for ServicedOrganisationRef descendants
+#' @param container result of xml2::xml_find_first(profiles, xpath),
+#'   already subset to the present (non-missing) elements
+#' @noRd
+so_refs_with_type <- function(container) {
+  if (length(container) == 0) {
+    return(list(k = integer(0), txt = character(0), type = character(0)))
+  }
+  k <- as.integer(xml2::xml_find_num(container, "count(.//d1:ServicedOrganisationRef)"))
+  refs <- xml2::xml_find_all(container, ".//d1:ServicedOrganisationRef")
+  txt <- trimws(xml2::xml_text(refs))
+  type <- xml2::xml_name(xml2::xml_parent(refs))
+  list(k = k, txt = txt, type = type)
+}
+
+#' Per-container count and aligned StartDate/EndDate vectors from DateRanges
+#' @param container result of xml2::xml_find_first(profiles, xpath),
+#'   already subset to the present (non-missing) elements
+#' @noRd
+sd_ranges <- function(container) {
+  if (length(container) == 0) {
+    return(list(k = integer(0), start = character(0), end = character(0)))
+  }
+  k <- as.integer(xml2::xml_find_num(container, "count(.//d1:DateRange)"))
+  drs <- xml2::xml_find_all(container, ".//d1:DateRange")
+  if (length(drs) == 0 &&
+      any(xml2::xml_find_num(container, "count(.//d1:StartDate | .//d1:EndDate)") > 0)) {
+    os <- descendant_counts_and_text(container, "d1:StartDate")
+    oe <- descendant_counts_and_text(container, "d1:EndDate")
+    return(list(k = pmax(os$k, oe$k), start = os$txt, end = oe$txt))
+  }
+  s <- trimws(xml2::xml_text(xml2::xml_find_first(drs, "d1:StartDate")))
+  e <- trimws(xml2::xml_text(xml2::xml_find_first(drs, "d1:EndDate")))
+  s[!nzchar(s)] <- NA_character_
+  e[!nzchar(e)] <- NA_character_
+  s <- ifelse(is.na(s), e, s)
+  e <- ifelse(is.na(e), s, e)
+  list(k = k, start = s, end = e)
+}
+
 #' Import the OperatingProfile of every VehicleJourney
 #'
 #' Fully vectorised, read-only: every field is pulled with xml_find_first()
@@ -130,20 +171,18 @@ import_OperatingProfile <- function(OperatingProfile) {
   so_do_active <- !node_is_missing(so_do_container)
   so_no_active <- !node_is_missing(so_no_container)
 
-  so_do_type <- rep(NA_character_, n)
-  so_do_type[so_do_active] <- xml2::xml_name(
-    xml2::xml_find_first(so_do_container[so_do_active], "*[1]"))
-  so_no_type <- rep(NA_character_, n)
-  so_no_type[so_no_active] <- xml2::xml_name(
-    xml2::xml_find_first(so_no_container[so_no_active], "*[1]"))
+  so_do <- so_refs_with_type(so_do_container[so_do_active])
+  so_no <- so_refs_with_type(so_no_container[so_no_active])
 
-  so_do <- descendant_counts_and_text(so_do_container[so_do_active],
-                                      "d1:ServicedOrganisationRef")
-  so_no <- descendant_counts_and_text(so_no_container[so_no_active],
-                                      "d1:ServicedOrganisationRef")
+  # An empty <DaysOfOperation/> / <WorkingDays/> with zero refs must keep
+  # r >= 1 so the journey's OperatingProfile is not dropped by rep.int(..., 0).
+  so_do_has <- rep(FALSE, n)
+  so_do_has[so_do_active] <- so_do$k > 0L
+  so_no_has <- rep(FALSE, n)
+  so_no_has[so_no_active] <- so_no$k > 0L
 
-  r_do <- rep(1L, n); r_do[so_do_active] <- so_do$k
-  r_no <- rep(1L, n); r_no[so_no_active] <- so_no$k
+  r_do <- rep(1L, n); r_do[so_do_active] <- pmax(1L, so_do$k)
+  r_no <- rep(1L, n); r_no[so_no_active] <- pmax(1L, so_no$k)
   k_do <- rep(0L, n); k_do[so_do_active] <- so_do$k
   k_no <- rep(0L, n); k_no[so_no_active] <- so_no$k
   start_do <- cumsum(k_do) - k_do
@@ -157,12 +196,14 @@ import_OperatingProfile <- function(OperatingProfile) {
   SDOT <- SDO
   SDNO <- SDO
   SDNOT <- SDO
-  sel <- so_do_active[prof]
-  SDO[sel] <- so_do$txt[start_do[prof[sel]] + (j[sel] %% r_do[prof[sel]]) + 1L]
-  SDOT[sel] <- so_do_type[prof[sel]]
-  sel <- so_no_active[prof]
-  SDNO[sel] <- so_no$txt[start_no[prof[sel]] + (j[sel] %/% r_do[prof[sel]]) + 1L]
-  SDNOT[sel] <- so_no_type[prof[sel]]
+  sel <- so_do_has[prof]
+  idx_do <- start_do[prof[sel]] + (j[sel] %% r_do[prof[sel]]) + 1L
+  SDO[sel] <- so_do$txt[idx_do]
+  SDOT[sel] <- so_do$type[idx_do]
+  sel <- so_no_has[prof]
+  idx_no <- start_no[prof[sel]] + (j[sel] %/% r_do[prof[sel]]) + 1L
+  SDNO[sel] <- so_no$txt[idx_no]
+  SDNOT[sel] <- so_no$type[idx_no]
 
   result <- data.frame(
     VehicleJourneyCode = VehicleJourneyCode[prof],
@@ -190,24 +231,16 @@ import_OperatingProfile <- function(OperatingProfile) {
   sd_do_present <- !node_is_missing(sd_do_container)
   sd_no_present <- !node_is_missing(sd_no_container)
 
-  os <- descendant_counts_and_text(sd_do_container[sd_do_present], "d1:StartDate")
-  oe <- descendant_counts_and_text(sd_do_container[sd_do_present], "d1:EndDate")
-  ns <- descendant_counts_and_text(sd_no_container[sd_no_present], "d1:StartDate")
-  ne <- descendant_counts_and_text(sd_no_container[sd_no_present], "d1:EndDate")
+  sd_do <- sd_ranges(sd_do_container[sd_do_present])
+  sd_no <- sd_ranges(sd_no_container[sd_no_present])
 
-  os_k <- rep(0L, n); os_k[sd_do_present] <- os$k
-  oe_k <- rep(0L, n); oe_k[sd_do_present] <- oe$k
-  ns_k <- rep(0L, n); ns_k[sd_no_present] <- ns$k
-  ne_k <- rep(0L, n); ne_k[sd_no_present] <- ne$k
-  os_start <- cumsum(os_k) - os_k
-  oe_start <- cumsum(oe_k) - oe_k
-  ns_start <- cumsum(ns_k) - ns_k
-  ne_start <- cumsum(ne_k) - ne_k
+  do_k <- rep(0L, n); do_k[sd_do_present] <- sd_do$k
+  no_k <- rep(0L, n); no_k[sd_no_present] <- sd_no$k
+  do_start <- cumsum(do_k) - do_k
+  no_start <- cumsum(no_k) - no_k
 
-  maxlen <- pmax(ifelse(sd_do_present, os_k, 1L),
-                 ifelse(sd_do_present, oe_k, 1L),
-                 ifelse(sd_no_present, ns_k, 1L),
-                 ifelse(sd_no_present, ne_k, 1L))
+  maxlen <- pmax(ifelse(sd_do_present, do_k, 1L),
+                 ifelse(sd_no_present, no_k, 1L))
   sdp <- which(sd_present)
 
   if (length(sdp) > 0) {
@@ -224,10 +257,10 @@ import_OperatingProfile <- function(OperatingProfile) {
 
     result_special <- data.frame(
       VehicleJourneyCode = VehicleJourneyCode[prof_s],
-      OperateStart = sd_col(sd_do_present, os_start, os_k, os$txt),
-      OperateEnd = sd_col(sd_do_present, oe_start, oe_k, oe$txt),
-      NoOperateStart = sd_col(sd_no_present, ns_start, ns_k, ns$txt),
-      NoOperateEnd = sd_col(sd_no_present, ne_start, ne_k, ne$txt),
+      OperateStart = sd_col(sd_do_present, do_start, do_k, sd_do$start),
+      OperateEnd = sd_col(sd_do_present, do_start, do_k, sd_do$end),
+      NoOperateStart = sd_col(sd_no_present, no_start, no_k, sd_no$start),
+      NoOperateEnd = sd_col(sd_no_present, no_start, no_k, sd_no$end),
       stringsAsFactors = FALSE
     )
   } else {
