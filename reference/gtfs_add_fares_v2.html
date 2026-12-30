@@ -56,7 +56,9 @@ NeTEx fare files and attaches them to a GTFS object.</p>
 <span>  <span class="va">gtfs</span>,</span>
 <span>  <span class="va">netex_list</span>,</span>
 <span>  fare_media_name <span class="op">=</span> <span class="st">"cash"</span>,</span>
-<span>  fare_media_type <span class="op">=</span> <span class="fl">0L</span></span>
+<span>  fare_media_type <span class="op">=</span> <span class="fl">0L</span>,</span>
+<span>  operator_wide <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  all_fares <span class="op">=</span> <span class="va">netex_list</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -76,6 +78,15 @@ NeTEx fare files and attaches them to a GTFS object.</p>
 <dd><p>the ticket medium recorded in
 `fare_media`. Defaults describe a cash on-board paper ticket
 (`fare_media_type = 0`).</p></dd>
+
+
+<dt id="arg-operator-wide">operator_wide<a class="anchor" aria-label="anchor" href="#arg-operator-wide"></a></dt>
+<dd><p>logical, see [netex_match_routes()].</p></dd>
+
+
+<dt id="arg-all-fares">all_fares<a class="anchor" aria-label="anchor" href="#arg-all-fares"></a></dt>
+<dd><p>list of parsed NeTEx fare objects before any were filtered
+out. Only used to say in a warning which routes have other kinds of fare.</p></dd>
 
 </dl></div>
     <div class="section level2">

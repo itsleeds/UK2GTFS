@@ -196,35 +196,150 @@ combination is valid, so all fare types are selectable.</p>
 <p>NeTEx and GTFS do not share route identifiers. The GTFS
 <code>route_id</code> produced by <code><a href="../reference/transxchange2gtfs.html">transxchange2gtfs()</a></code> comes
 from the TransXChange <em>ServiceCode</em>, whereas NeTEx identifies the
-line by its public number. Matching is therefore done on:</p>
-<ul>
-<li>NeTEx <code>operator_noc</code> == GTFS <code>agency_id</code>
-(e.g. <code>BEES</code>), <strong>and</strong>
-</li>
-<li>NeTEx <code>line_public_code</code> == GTFS
-<code>route_short_name</code> (e.g. <code>91</code>).</li>
-</ul>
+line by its public number. <code><a href="../reference/netex_match_routes.html">netex_match_routes()</a></code> therefore
+looks for, best first:</p>
+<ol style="list-style-type: decimal">
+<li>the same operator and line number: NeTEx <code>operator_noc</code>
+and <code>line_public_code</code> against the operator and
+<code>route_short_name</code> in the GTFS. The operator is
+<code>agency_id</code> in feeds made by
+<code><a href="../reference/transxchange2gtfs.html">transxchange2gtfs()</a></code>, and <code>agency_noc</code> in the
+GTFS that the Bus Open Data Service makes;</li>
+<li>the same operator, with the line number written differently
+(<code>061</code> and <code>61</code>);</li>
+<li>with <code>operator_wide = TRUE</code>, a single or return for an
+operator’s whole network, for lines that have no such ticket of their
+own;</li>
+<li>the same line number and stops, but another operator, for fares
+published under the code of a sister company.</li>
+</ol>
+<p>If the GTFS has <code>trips</code> and <code>stop_times</code>, the
+fares and the route must also share stops, because one operator can have
+a line 1 in several towns. The <code>match_type</code> column says which
+rule was used, and <code>reason</code> says why a file has no match.</p>
+<p><code><a href="../reference/netex_fares_report.html">netex_fares_report()</a></code> counts what is left over on both
+sides. Give it the same filters as you will use for the conversion:</p>
 <div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">gtfs</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/transxchange2gtfs.html">transxchange2gtfs</a></span><span class="op">(</span><span class="st">"bodds_timetable_archive.zip"</span>, ncores <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span>
 <span></span>
-<span><span class="co"># How much of the fares data can we actually attach?</span></span>
-<span><span class="fu"><a href="../reference/netex_fares_report.html">netex_fares_report</a></span><span class="op">(</span><span class="va">netex</span>, <span class="va">gtfs</span><span class="op">)</span></span>
-<span><span class="co">#&gt; NeTEx fares report</span></span>
-<span><span class="co">#&gt;   files:            151691  (failed to parse: 0)</span></span>
-<span><span class="co">#&gt;   operators:        440</span></span>
-<span><span class="co">#&gt;   lines:            8875</span></span>
-<span><span class="co">#&gt;   zonal fare files: 77213</span></span>
-<span><span class="co">#&gt;   flat  fare files: 74478</span></span>
-<span><span class="co">#&gt;   lines matched to GTFS route: 5204 / 9116</span></span></code></pre></div>
-<p>The match rate depends entirely on the overlap between the fares
-archive (national, 440 operators) and the timetable feed you built.
-Matching the full national fares against a regional GTFS naturally
-leaves most lines unmatched; against a national timetable feed the rate
-is much higher.</p>
-<p><code><a href="../reference/netex_fares_report.html">netex_fares_report()</a></code> is the tool for national runs: it
-summarises the product mix and, crucially, how many lines could be
-matched to a route. Unmatched lines are returned in
-<code>$unmatched</code>.</p>
+<span><span class="va">report</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/netex_fares_report.html">netex_fares_report</a></span><span class="op">(</span><span class="va">netex</span>, <span class="va">gtfs</span>, trip_type <span class="op">=</span> <span class="st">"single"</span>,</span>
+<span>                             user_type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"adult"</span>, <span class="st">"anyone"</span><span class="op">)</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># Lines with fares but no timetable, and why</span></span>
+<span><span class="va">report</span><span class="op">$</span><span class="va">fares_without_timetable</span></span>
+<span><span class="co"># Routes with a timetable but no fares, with their number of trips, and why</span></span>
+<span><span class="va">report</span><span class="op">$</span><span class="va">timetables_without_fares</span></span></code></pre></div>
+<p>The result depends on the overlap between the fares archive and the
+timetable you built. National fares against a regional GTFS leave most
+fares without a timetable, which is expected. Download both at about the
+same time, as lines and their numbers change.</p>
+<div class="section level3">
+<h3 id="fares-and-timetables-that-have-no-partner">Fares and timetables that have no partner<a class="anchor" aria-label="anchor" href="#fares-and-timetables-that-have-no-partner"></a>
+</h3>
+<p><code><a href="../reference/gtfs_add_fares.html">gtfs_add_fares()</a></code> gives one warning for each side, with
+the reasons and some examples, and the help page of
+<code><a href="../reference/netex_fares_report.html">netex_fares_report()</a></code> explains each reason:</p>
+<pre><code>Warning: Fares without a timetable: 100 of 619 lines, which were not used.
+  73: line is outside the area of the timetable (BPTR X43, BPTR M2, LNUD 22, ...)
+  18: line not in the operator's timetable (BPTR M6, BPTR M5, BPTR M3, ...)
+  8: another operator runs this line (FBRA 619, FBRA 616, FBRA 615, ...)
+  1: no prices in the file (DDIS 809H)</code></pre>
+<p>This is from adult singles in the October 2026 fares archive, for the
+27 operators in a Traveline timetable for West Yorkshire. We looked for
+the 100 lines in other files, to see which gaps are real. The groups
+differ a little from the reasons in the warning, which can only use the
+timetable it is given: four Burnley lines, for example, have most of
+their stops in this timetable but are themselves in the North West
+file.</p>
+<table class="table">
+<colgroup>
+<col width="33%">
+<col width="33%">
+<col width="33%">
+</colgroup>
+<thead><tr class="header">
+<th>Lines</th>
+<th>Example</th>
+<th>Where the timetable is</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td>73</td>
+<td>Burnley (BPTR), Blackburn (LNUD), Stagecoach in Chesterfield
+(SYRK)</td>
+<td>The Traveline files for the North West and East Midlands. Convert
+those regions too</td>
+</tr>
+<tr class="even">
+<td>9</td>
+<td>First Bradford 619, York Pullman 213</td>
+<td>Same line and stops under another operator. For 8 of them the route
+already has that operator’s own fares. For the other, 940, the operator
+(HGCT) was not in this timetable</td>
+</tr>
+<tr class="odd">
+<td>9</td>
+<td>Team Pennine KM1, Keighley 440, Arriva 64</td>
+<td>Missing or out of date in Traveline, but current in the Bus Open
+Data Service timetables</td>
+</tr>
+<tr class="even">
+<td>3</td>
+<td>Globe 39 and 198, Stott’s 389</td>
+<td>Only old versions, in the Bus Open Data Service timetables</td>
+</tr>
+<tr class="odd">
+<td>6</td>
+<td>York and Country M4 and M31, First Leeds R66</td>
+<td>Not found in any of the files we checked</td>
+</tr>
+</tbody>
+</table>
+<p>The 57 routes without fares, with 1.3% of the trips, are mostly real
+gaps in the published data. No file in the archive has an adult single
+for any of these lines:</p>
+<table class="table">
+<colgroup>
+<col width="33%">
+<col width="33%">
+<col width="33%">
+</colgroup>
+<thead><tr class="header">
+<th>Routes</th>
+<th>Example</th>
+<th>What is published</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td>6</td>
+<td>Leeds Park &amp; Ride PR1 and PR3 (FLDS), over 60% of these
+trips</td>
+<td>Day passes, which name the line only in the title of the
+product</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td>Halifax PH1, PH2 and PH6 (HCTY), Harrogate 727H (HRGT)</td>
+<td>Fares for under 19s</td>
+</tr>
+<tr class="odd">
+<td>47</td>
+<td>School buses, and lines such as GAWY 61 and DDIS 82</td>
+<td>Nothing for the line</td>
+</tr>
+</tbody>
+</table>
+<p>A few of these may be covered by a ticket for the operator’s whole
+network, such as the £2.50 “Adult Sgl Pass” for lines AL2 to AL5 and AL7
+(LNGS). The report lists them in <code>possible_fares</code> rather than
+using them, because the data does not say which lines they are valid on,
+and a £1 “Donate” ticket looks just the same. If you know that one is
+right, add it by name:</p>
+<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">gtfs</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gtfs_add_fares.html">gtfs_add_fares</a></span><span class="op">(</span><span class="va">gtfs</span>, <span class="fu"><a href="../reference/netex_filter_fares.html">netex_filter_fares</a></span><span class="op">(</span><span class="va">netex</span>, operator_noc <span class="op">=</span> <span class="st">"LNGS"</span><span class="op">)</span>,</span>
+<span>                       fares_version <span class="op">=</span> <span class="fl">2</span>, product_name <span class="op">=</span> <span class="st">"^Adult Sgl"</span>,</span>
+<span>                       operator_wide <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div>
+</div>
 <div class="section level3">
 <h3 id="what-the-national-archive-looks-like">What the national archive looks like<a class="anchor" aria-label="anchor" href="#what-the-national-archive-looks-like"></a>
 </h3>
@@ -266,16 +381,15 @@ with:</p>
 <p>Two things stand out. First, roughly <strong>half of all fare files
 are flat fares</strong>, so flat-fare support is not an edge case.
 Second, a large share of those flat fares carry <strong>no line
-number</strong> because they apply across an operator’s whole network;
-these cannot be matched to a single GTFS route by line number and are
-reported as unmatched (see limitation 8).</p>
+number</strong> because they apply across an operator’s whole network
+(see limitation 6).</p>
 </div>
 </div>
 <div class="section level2">
 <h2 id="producing-gtfs-fares">Producing GTFS fares<a class="anchor" aria-label="anchor" href="#producing-gtfs-fares"></a>
 </h2>
 <p>The one-step wrapper unpacks, reads, reports and attaches fares:</p>
-<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># GTFS v1, adult single tickets only</span></span>
 <span><span class="va">gtfs_v1</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/netex_fares_from_archive.html">netex_fares_from_archive</a></span><span class="op">(</span></span>
 <span>  <span class="st">"bodds_fares_archive_20260703.zip"</span>,</span>
@@ -421,15 +535,17 @@ with a <code>route_id</code> but no origin/destination; in v2 a
 line.</p>
 </div>
 <div class="section level3">
-<h3 id="operator-wide-fares-cannot-be-matched-by-line">6. Operator-wide fares cannot be matched by line<a class="anchor" aria-label="anchor" href="#operator-wide-fares-cannot-be-matched-by-line"></a>
+<h3 id="operator-wide-fares-are-only-matched-if-you-ask">6. Operator-wide fares are only matched if you ask<a class="anchor" aria-label="anchor" href="#operator-wide-fares-are-only-matched-if-you-ask"></a>
 </h3>
 <p>Many flat fares (about 42,000 files nationally) carry <strong>no line
-number</strong> because they apply to a whole operator’s network, not a
-single service. Matching is by operator + line number, so these have
-nothing to match against and appear in the report’s
-<code>$unmatched</code>. Attaching them would require a policy decision
-(apply to <em>every</em> route of the operator), which is deliberately
-left to the caller rather than assumed.</p>
+number</strong> because they apply to a whole operator’s network. Some
+are the only fare a small operator has. Others are labelled as adult
+singles but are excess fares, donations or staff discounts, which would
+look like very cheap tickets. They are therefore left out unless you
+choose the products you want with <code>product_name</code> and set
+<code>operator_wide = TRUE</code>. They then go to the operator’s routes
+that have no such ticket of their own and lie within the area of the
+fare. Passes are never matched.</p>
 </div>
 <div class="section level3">
 <h3 id="one-producttariff-per-file-is-read">7. One product/tariff per file is read<a class="anchor" aria-label="anchor" href="#one-producttariff-per-file-is-read"></a>
@@ -473,9 +589,9 @@ seconds.</p>
 <p>The matching step (<code><a href="../reference/netex_match_routes.html">netex_match_routes()</a></code>) is vectorised
 and handles tens of thousands of routes without a per-file loop. The
 conversion step (<code>gtfs_add_fares_*()</code>) runs single-core but
-is fast, and it silently skips files whose line does not match any route
-(reporting the count once) so that running a national fares archive
-against a regional GTFS does not flood the log.</p>
+is fast. Files whose line does not match any route are counted in one
+warning, so that running a national fares archive against a regional
+GTFS does not flood the log.</p>
 <p><code><a href="../reference/transxchange2gtfs.html">transxchange2gtfs()</a></code> has its own <code>ncores</code>
 argument for building the timetable feed in parallel.</p>
 </div>
@@ -488,7 +604,7 @@ enough not to need one: every journey costs the same, and the
 <strong>Hopper fare</strong> makes further bus and tram journeys free
 for an hour. UK2GTFS therefore has the prices and rules built in as
 presets.</p>
-<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># The London file of the Traveline National Dataset</span></span>
 <span><span class="va">london</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/transxchange2gtfs.html">transxchange2gtfs</a></span><span class="op">(</span><span class="st">"L.zip"</span>, ncores <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span>
 <span></span>
@@ -501,7 +617,7 @@ presets.</p>
 <p>The presets are the fares from 1 November 2026. The package does not
 check for later changes, so compare them with <a href="https://tfl.gov.uk/how-to-pay/check-travel-costs/bus-and-tram-fares" class="external-link">TfL’s
 fares page</a>.</p>
-<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/gtfs_add_tfl_fares.html">gtfs_add_tfl_fares</a></span><span class="op">(</span></span>
 <span>  <span class="va">london</span>,</span>
 <span>  fares_version <span class="op">=</span> <span class="fl">2</span>,</span>
@@ -568,7 +684,7 @@ fare, which GTFS defines as unknown, not free. TfL’s buses are run by
 contractors, some of which also run their own buses at their own fares,
 so routes are chosen by operator, route number and how much of the route
 is in Greater London. Check the choice, and correct it if needed:</p>
-<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">routes</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/tfl_fare_routes.html">tfl_fare_routes</a></span><span class="op">(</span><span class="va">london</span><span class="op">)</span></span>
 <span><span class="va">routes</span><span class="op">[</span><span class="op">!</span><span class="va">routes</span><span class="op">$</span><span class="va">tfl_fare</span>, <span class="op">]</span></span>
 <span></span>
@@ -611,7 +727,7 @@ planner then finds no fare, set <code>fare_agency = NA</code>.</p>
 through, whether the journey goes through Zone 1, and the time of
 touching in. They are added separately, so the two functions can be used
 together or on their own:</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">london_v2</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gtfs_add_tfl_fares.html">gtfs_add_tfl_fares</a></span><span class="op">(</span><span class="va">london</span>, fares_version <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span>
 <span><span class="va">london_v2</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gtfs_add_tfl_rail_fares.html">gtfs_add_tfl_rail_fares</a></span><span class="op">(</span><span class="va">london_v2</span>, fares_version <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span>
 <span></span>
@@ -625,7 +741,7 @@ together or on their own:</p>
 <p>These are in the National Rail timetable, not the TNDS London file.
 To give a journey that changes between them and the Tube one fare, as
 TfL does, merge the two first:</p>
-<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># National Rail fares, for the journeys TfL's zones do not cover</span></span>
 <span><span class="va">rail</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/atoc2gtfs.html">atoc2gtfs</a></span><span class="op">(</span><span class="st">"ttis123.zip"</span>, fares <span class="op">=</span> <span class="st">"RJFAF123.ZIP"</span>, fares_version <span class="op">=</span> <span class="fl">2</span>,</span>
 <span>                  fares_payment <span class="op">=</span> <span class="st">"payg"</span>, fares_travel_date <span class="op">=</span> <span class="st">"2026-11-03"</span>,</span>
@@ -653,7 +769,7 @@ Elizabeth line as they are.</li>
 </h3>
 <p>GTFS cannot hold every kind of fare at once, so choose when adding
 them. <code><a href="../reference/tfl_fare_types.html">tfl_fare_types()</a></code> lists the choices.</p>
-<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># paper tickets, not pay as you go</span></span>
 <span><span class="fu"><a href="../reference/gtfs_add_tfl_rail_fares.html">gtfs_add_tfl_rail_fares</a></span><span class="op">(</span><span class="va">london</span>, fares_version <span class="op">=</span> <span class="fl">2</span>, payment <span class="op">=</span> <span class="st">"ticket"</span><span class="op">)</span></span>
 <span></span>
@@ -673,7 +789,7 @@ them. <code><a href="../reference/tfl_fare_types.html">tfl_fare_types()</a></cod
 correction of July 2026. Compare them with <a href="https://tfl.gov.uk/how-to-pay/check-travel-costs/tube-and-rail-fares" class="external-link">TfL’s
 fares page</a>, because the package does not check for later
 changes.</p>
-<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">prices</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/tfl_zone_fares.html">tfl_zone_fares</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="va">prices</span><span class="op">$</span><span class="va">adult_peak</span><span class="op">[</span><span class="va">prices</span><span class="op">$</span><span class="va">inner_zone</span> <span class="op">==</span> <span class="fl">1</span> <span class="op">&amp;</span> <span class="va">prices</span><span class="op">$</span><span class="va">outer_zone</span> <span class="op">==</span> <span class="fl">2</span><span class="op">]</span> <span class="op">&lt;-</span> <span class="fl">3.80</span></span>
 <span></span>
@@ -791,7 +907,7 @@ single journey is normally charged in full.</li>
 <h2 id="river-buses-the-cable-car-and-the-woolwich-ferry">River buses, the cable car and the Woolwich Ferry<a class="anchor" aria-label="anchor" href="#river-buses-the-cable-car-and-the-woolwich-ferry"></a>
 </h2>
 <p>These have prices of their own and are outside TfL’s daily cap:</p>
-<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">london_v2</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gtfs_add_tfl_river_fares.html">gtfs_add_tfl_river_fares</a></span><span class="op">(</span><span class="va">london_v2</span>, fares_version <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span>
 <span></span>
 <span><span class="co"># tickets bought in the app</span></span>

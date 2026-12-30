@@ -72,7 +72,8 @@ GTFS object. Equivalent to calling [netex_unzip()],
 <span>  trip_type <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  user_type <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  product_name <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  direction <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  direction <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  operator_wide <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -108,13 +109,18 @@ extracted (e.g. an operator name), passed to [netex_unzip()].</p></dd>
 
 
 <dt id="arg-report">report<a class="anchor" aria-label="anchor" href="#arg-report"></a></dt>
-<dd><p>logical, print a [netex_fares_report()] summary (default
-`TRUE`).</p></dd>
+<dd><p>logical, print a [netex_fares_report()] summary of the chosen
+fares, with the number of fares that have no timetable and of timetables
+that have no fares (default `TRUE`).</p></dd>
 
 
 <dt id="arg-trip-type-user-type-product-name-direction">trip_type, user_type, product_name, direction<a class="anchor" aria-label="anchor" href="#arg-trip-type-user-type-product-name-direction"></a></dt>
 <dd><p>optional fare-type filters
 passed to [gtfs_add_fares()].</p></dd>
+
+
+<dt id="arg-operator-wide">operator_wide<a class="anchor" aria-label="anchor" href="#arg-operator-wide"></a></dt>
+<dd><p>logical, see [netex_match_routes()].</p></dd>
 
 </dl></div>
     <div class="section level2">

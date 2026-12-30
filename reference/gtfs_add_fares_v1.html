@@ -55,7 +55,13 @@ origin-zone / destination-zone pair on a route to a fare.</p>
 
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">gtfs_add_fares_v1</span><span class="op">(</span><span class="va">gtfs</span>, <span class="va">netex_list</span>, payment_method <span class="op">=</span> <span class="fl">0L</span><span class="op">)</span></span></code></pre></div>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">gtfs_add_fares_v1</span><span class="op">(</span></span>
+<span>  <span class="va">gtfs</span>,</span>
+<span>  <span class="va">netex_list</span>,</span>
+<span>  payment_method <span class="op">=</span> <span class="fl">0L</span>,</span>
+<span>  operator_wide <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  all_fares <span class="op">=</span> <span class="va">netex_list</span></span>
+<span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -74,6 +80,15 @@ product(s) you want, see [netex_filter_fares()]).</p></dd>
 <dt id="arg-payment-method">payment_method<a class="anchor" aria-label="anchor" href="#arg-payment-method"></a></dt>
 <dd><p>integer, GTFS `payment_method` (0 = paid on board,
 1 = paid before boarding). Default 0, matching on-board bus ticket sales.</p></dd>
+
+
+<dt id="arg-operator-wide">operator_wide<a class="anchor" aria-label="anchor" href="#arg-operator-wide"></a></dt>
+<dd><p>logical, see [netex_match_routes()].</p></dd>
+
+
+<dt id="arg-all-fares">all_fares<a class="anchor" aria-label="anchor" href="#arg-all-fares"></a></dt>
+<dd><p>list of parsed NeTEx fare objects before any were filtered
+out. Only used to say in a warning which routes have other kinds of fare.</p></dd>
 
 </dl></div>
     <div class="section level2">

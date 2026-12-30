@@ -118,35 +118,101 @@ NeTEx and GTFS do not share route identifiers. The GTFS `route_id`
 produced by
 [`transxchange2gtfs()`](https://itsleeds.github.io/UK2GTFS/reference/transxchange2gtfs.md)
 comes from the TransXChange *ServiceCode*, whereas NeTEx identifies the
-line by its public number. Matching is therefore done on:
+line by its public number.
+[`netex_match_routes()`](https://itsleeds.github.io/UK2GTFS/reference/netex_match_routes.md)
+therefore looks for, best first:
 
-- NeTEx `operator_noc` == GTFS `agency_id` (e.g. `BEES`), **and**
-- NeTEx `line_public_code` == GTFS `route_short_name` (e.g. `91`).
+1.  the same operator and line number: NeTEx `operator_noc` and
+    `line_public_code` against the operator and `route_short_name` in
+    the GTFS. The operator is `agency_id` in feeds made by
+    [`transxchange2gtfs()`](https://itsleeds.github.io/UK2GTFS/reference/transxchange2gtfs.md),
+    and `agency_noc` in the GTFS that the Bus Open Data Service makes;
+2.  the same operator, with the line number written differently (`061`
+    and `61`);
+3.  with `operator_wide = TRUE`, a single or return for an operator’s
+    whole network, for lines that have no such ticket of their own;
+4.  the same line number and stops, but another operator, for fares
+    published under the code of a sister company.
+
+If the GTFS has `trips` and `stop_times`, the fares and the route must
+also share stops, because one operator can have a line 1 in several
+towns. The `match_type` column says which rule was used, and `reason`
+says why a file has no match.
+
+[`netex_fares_report()`](https://itsleeds.github.io/UK2GTFS/reference/netex_fares_report.md)
+counts what is left over on both sides. Give it the same filters as you
+will use for the conversion:
 
 ``` r
 
 gtfs <- transxchange2gtfs("bodds_timetable_archive.zip", ncores = 2)
 
-# How much of the fares data can we actually attach?
-netex_fares_report(netex, gtfs)
-#> NeTEx fares report
-#>   files:            151691  (failed to parse: 0)
-#>   operators:        440
-#>   lines:            8875
-#>   zonal fare files: 77213
-#>   flat  fare files: 74478
-#>   lines matched to GTFS route: 5204 / 9116
+report <- netex_fares_report(netex, gtfs, trip_type = "single",
+                             user_type = c("adult", "anyone"))
+
+# Lines with fares but no timetable, and why
+report$fares_without_timetable
+# Routes with a timetable but no fares, with their number of trips, and why
+report$timetables_without_fares
 ```
 
-The match rate depends entirely on the overlap between the fares archive
-(national, 440 operators) and the timetable feed you built. Matching the
-full national fares against a regional GTFS naturally leaves most lines
-unmatched; against a national timetable feed the rate is much higher.
+The result depends on the overlap between the fares archive and the
+timetable you built. National fares against a regional GTFS leave most
+fares without a timetable, which is expected. Download both at about the
+same time, as lines and their numbers change.
 
+### Fares and timetables that have no partner
+
+[`gtfs_add_fares()`](https://itsleeds.github.io/UK2GTFS/reference/gtfs_add_fares.md)
+gives one warning for each side, with the reasons and some examples, and
+the help page of
 [`netex_fares_report()`](https://itsleeds.github.io/UK2GTFS/reference/netex_fares_report.md)
-is the tool for national runs: it summarises the product mix and,
-crucially, how many lines could be matched to a route. Unmatched lines
-are returned in `$unmatched`.
+explains each reason:
+
+    Warning: Fares without a timetable: 100 of 619 lines, which were not used.
+      73: line is outside the area of the timetable (BPTR X43, BPTR M2, LNUD 22, ...)
+      18: line not in the operator's timetable (BPTR M6, BPTR M5, BPTR M3, ...)
+      8: another operator runs this line (FBRA 619, FBRA 616, FBRA 615, ...)
+      1: no prices in the file (DDIS 809H)
+
+This is from adult singles in the October 2026 fares archive, for the 27
+operators in a Traveline timetable for West Yorkshire. We looked for the
+100 lines in other files, to see which gaps are real. The groups differ
+a little from the reasons in the warning, which can only use the
+timetable it is given: four Burnley lines, for example, have most of
+their stops in this timetable but are themselves in the North West file.
+
+| Lines | Example | Where the timetable is |
+|----|----|----|
+| 73 | Burnley (BPTR), Blackburn (LNUD), Stagecoach in Chesterfield (SYRK) | The Traveline files for the North West and East Midlands. Convert those regions too |
+| 9 | First Bradford 619, York Pullman 213 | Same line and stops under another operator. For 8 of them the route already has that operator’s own fares. For the other, 940, the operator (HGCT) was not in this timetable |
+| 9 | Team Pennine KM1, Keighley 440, Arriva 64 | Missing or out of date in Traveline, but current in the Bus Open Data Service timetables |
+| 3 | Globe 39 and 198, Stott’s 389 | Only old versions, in the Bus Open Data Service timetables |
+| 6 | York and Country M4 and M31, First Leeds R66 | Not found in any of the files we checked |
+
+The 57 routes without fares, with 1.3% of the trips, are mostly real
+gaps in the published data. No file in the archive has an adult single
+for any of these lines:
+
+| Routes | Example | What is published |
+|----|----|----|
+| 6 | Leeds Park & Ride PR1 and PR3 (FLDS), over 60% of these trips | Day passes, which name the line only in the title of the product |
+| 4 | Halifax PH1, PH2 and PH6 (HCTY), Harrogate 727H (HRGT) | Fares for under 19s |
+| 47 | School buses, and lines such as GAWY 61 and DDIS 82 | Nothing for the line |
+
+A few of these may be covered by a ticket for the operator’s whole
+network, such as the £2.50 “Adult Sgl Pass” for lines AL2 to AL5 and AL7
+(LNGS). The report lists them in `possible_fares` rather than using
+them, because the data does not say which lines they are valid on, and a
+£1 “Donate” ticket looks just the same. If you know that one is right,
+add it by name:
+
+``` r
+
+gtfs <- gtfs_add_fares(gtfs, netex_filter_fares(netex, operator_noc = "LNGS"),
+                       fares_version = 2, product_name = "^Adult Sgl",
+                       operator_wide = TRUE)
+```
 
 ### What the national archive looks like
 
@@ -165,8 +231,7 @@ gives a sense of the scale and variety the functions have to cope with:
 Two things stand out. First, roughly **half of all fare files are flat
 fares**, so flat-fare support is not an edge case. Second, a large share
 of those flat fares carry **no line number** because they apply across
-an operator’s whole network; these cannot be matched to a single GTFS
-route by line number and are reported as unmatched (see limitation 8).
+an operator’s whole network (see limitation 6).
 
 ## Producing GTFS fares
 
@@ -271,14 +336,16 @@ in v2 a `fare_leg_rule` on the network with no
 `from_area_id`/`to_area_id`. No `zone_id`/`areas` are produced for a
 flat-fare line.
 
-### 6. Operator-wide fares cannot be matched by line
+### 6. Operator-wide fares are only matched if you ask
 
 Many flat fares (about 42,000 files nationally) carry **no line number**
-because they apply to a whole operator’s network, not a single service.
-Matching is by operator + line number, so these have nothing to match
-against and appear in the report’s `$unmatched`. Attaching them would
-require a policy decision (apply to *every* route of the operator),
-which is deliberately left to the caller rather than assumed.
+because they apply to a whole operator’s network. Some are the only fare
+a small operator has. Others are labelled as adult singles but are
+excess fares, donations or staff discounts, which would look like very
+cheap tickets. They are therefore left out unless you choose the
+products you want with `product_name` and set `operator_wide = TRUE`.
+They then go to the operator’s routes that have no such ticket of their
+own and lie within the area of the fare. Passes are never matched.
 
 ### 7. One product/tariff per file is read
 
@@ -319,9 +386,9 @@ The matching step
 ([`netex_match_routes()`](https://itsleeds.github.io/UK2GTFS/reference/netex_match_routes.md))
 is vectorised and handles tens of thousands of routes without a per-file
 loop. The conversion step (`gtfs_add_fares_*()`) runs single-core but is
-fast, and it silently skips files whose line does not match any route
-(reporting the count once) so that running a national fares archive
-against a regional GTFS does not flood the log.
+fast. Files whose line does not match any route are counted in one
+warning, so that running a national fares archive against a regional
+GTFS does not flood the log.
 
 [`transxchange2gtfs()`](https://itsleeds.github.io/UK2GTFS/reference/transxchange2gtfs.md)
 has its own `ncores` argument for building the timetable feed in

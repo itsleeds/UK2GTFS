@@ -8,7 +8,13 @@ maps each origin-zone / destination-zone pair on a route to a fare.
 ## Usage
 
 ``` r
-gtfs_add_fares_v1(gtfs, netex_list, payment_method = 0L)
+gtfs_add_fares_v1(
+  gtfs,
+  netex_list,
+  payment_method = 0L,
+  operator_wide = FALSE,
+  all_fares = netex_list
+)
 ```
 
 ## Arguments
@@ -26,6 +32,15 @@ gtfs_add_fares_v1(gtfs, netex_list, payment_method = 0L)
 
   integer, GTFS \`payment_method\` (0 = paid on board, 1 = paid before
   boarding). Default 0, matching on-board bus ticket sales.
+
+- operator_wide:
+
+  logical, see \[netex_match_routes()\].
+
+- all_fares:
+
+  list of parsed NeTEx fare objects before any were filtered out. Only
+  used to say in a warning which routes have other kinds of fare.
 
 ## Value
 

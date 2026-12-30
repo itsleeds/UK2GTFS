@@ -62,7 +62,9 @@ fares specification and GTFS-Fares-v2.</p>
 <span>  trip_type <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  user_type <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  product_name <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  direction <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  direction <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  latest <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  operator_wide <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -92,10 +94,24 @@ fares specification and GTFS-Fares-v2.</p>
 `trip_type = "single", user_type = "adult"`); if several products remain
 they will all be emitted but GTFS v1 cannot distinguish passenger types.</p></dd>
 
+
+<dt id="arg-latest">latest<a class="anchor" aria-label="anchor" href="#arg-latest"></a></dt>
+<dd><p>logical, where there are several versions of the fares for one
+operator, line, direction and product, use only the one with the latest
+start date? Default `TRUE`.</p></dd>
+
+
+<dt id="arg-operator-wide">operator_wide<a class="anchor" aria-label="anchor" href="#arg-operator-wide"></a></dt>
+<dd><p>logical, give singles and returns that name no line to
+the operator's routes? Default `FALSE`, see [netex_match_routes()].</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>the GTFS object with fare tables added.</p>
+    <p>the GTFS object with fare tables added. There is a warning if some of
+  the fares have no timetable, and another if some of the routes have no
+  fares, each with the reasons. [netex_fares_report()] explains the reasons
+  and gives the full lists.</p>
     </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

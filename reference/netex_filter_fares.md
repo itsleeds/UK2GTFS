@@ -60,4 +60,6 @@ This is how the caller chooses which kind of fare to convert (the task
 requires being able to pick, e.g., single tickets only). All valid
 choices are supported: pass any combination of the attributes below, and
 inspect \[netex_fare_types()\] to discover the values present in your
-data.
+data. Give several values to keep any of them: some operators label
+their adult tickets "anyone", so \`user_type = c("adult", "anyone")\`
+finds more than "adult" does.

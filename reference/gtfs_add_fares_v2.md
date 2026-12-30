@@ -12,7 +12,9 @@ gtfs_add_fares_v2(
   gtfs,
   netex_list,
   fare_media_name = "cash",
-  fare_media_type = 0L
+  fare_media_type = 0L,
+  operator_wide = FALSE,
+  all_fares = netex_list
 )
 ```
 
@@ -30,6 +32,15 @@ gtfs_add_fares_v2(
 
   the ticket medium recorded in \`fare_media\`. Defaults describe a cash
   on-board paper ticket (\`fare_media_type = 0\`).
+
+- operator_wide:
+
+  logical, see \[netex_match_routes()\].
+
+- all_fares:
+
+  list of parsed NeTEx fare objects before any were filtered out. Only
+  used to say in a warning which routes have other kinds of fare.
 
 ## Value
 

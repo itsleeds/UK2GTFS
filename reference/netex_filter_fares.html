@@ -107,7 +107,9 @@ is not applied. Matching is case-insensitive.</p>
     <p>This is how the caller chooses which kind of fare to convert (the task
 requires being able to pick, e.g., single tickets only). All valid choices
 are supported: pass any combination of the attributes below, and inspect
-[netex_fare_types()] to discover the values present in your data.</p>
+[netex_fare_types()] to discover the values present in your data. Give several
+values to keep any of them: some operators label their adult tickets "anyone",
+so `user_type = c("adult", "anyone")` finds more than "adult" does.</p>
     </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

@@ -26,6 +26,12 @@ a list with elements:
   (operator NOC, line public code, direction, currency, product name &
   type, trip type, user type, validity dates).
 
+- lines:
+
+  data.table of every line the fares are for (\`operator_noc\`,
+  \`line_public_code\`). \`line_public_code\` is \`NA\` for a fare that
+  covers an operator's whole network.
+
 - stops:
 
   data.table of scheduled stop points (\`stop_id\` is the ATCO code with

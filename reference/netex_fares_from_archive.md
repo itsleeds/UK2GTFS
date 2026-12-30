@@ -21,7 +21,8 @@ netex_fares_from_archive(
   trip_type = NULL,
   user_type = NULL,
   product_name = NULL,
-  direction = NULL
+  direction = NULL,
+  operator_wide = FALSE
 )
 ```
 
@@ -56,11 +57,17 @@ netex_fares_from_archive(
 
 - report:
 
-  logical, print a \[netex_fares_report()\] summary (default \`TRUE\`).
+  logical, print a \[netex_fares_report()\] summary of the chosen fares,
+  with the number of fares that have no timetable and of timetables that
+  have no fares (default \`TRUE\`).
 
 - trip_type, user_type, product_name, direction:
 
   optional fare-type filters passed to \[gtfs_add_fares()\].
+
+- operator_wide:
+
+  logical, see \[netex_match_routes()\].
 
 ## Value
 

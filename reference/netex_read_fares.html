@@ -70,6 +70,11 @@ price matrix and the fare product.</p>
       attributes (operator NOC, line public code, direction, currency,
       product name &amp; type, trip type, user type, validity dates).</p></dd>
 
+    <dt>lines</dt>
+<dd><p>data.table of every line the fares are for
+      (`operator_noc`, `line_public_code`). `line_public_code` is `NA` for a
+      fare that covers an operator's whole network.</p></dd>
+
     <dt>stops</dt>
 <dd><p>data.table of scheduled stop points (`stop_id` is the ATCO
       code with the `atco:` prefix removed), with name and locality.</p></dd>
