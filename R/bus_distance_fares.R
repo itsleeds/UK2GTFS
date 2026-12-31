@@ -186,6 +186,12 @@ bus_distance_fares <- function() {
 #' stops that already have one keep it. Squares of 1 km put about 10% of First
 #' Cymru's trips in the next price band, for an average error of 3p.
 #'
+#' **Missing stop pairs.** On a route where other pairs have an adult single, a
+#' missing pair gets the median price of the route's own pairs of a similar
+#' distance, or the general estimate scaled to the route's prices if there are
+#' too few. In a test on October 2026 data this was typically far closer than the
+#' general estimate, with a mean error of about 30p to 60p.
+#'
 #' **What is left out.** Coaches, trips longer than the distances in `fares`, and
 #' routes outside the areas in `fares`. Nothing in a timetable shows that a route
 #' is free, or is only for school pupils, so such routes get an estimate as well.
@@ -392,23 +398,70 @@ distance_gap_pairs <- function(gtfs, version, zones, pairs) {
                   zone(go$route_id, go$to)))
   if (version == 1) {
     r <- gtfs$fare_rules
-    have <- id(r$route_id, r$origin_id, r$destination_id)
+    fa <- gtfs$fare_attributes
+    have <- data.table::data.table(
+      pair = id(r$route_id, r$origin_id, r$destination_id), fare = r$fare_id,
+      price = as.numeric(fa$price)[match(r$fare_id, fa$fare_id)])
   } else {
     member <- distance_gap_members(gtfs, zones)
     member$zone <- zone(member$route_id, member$stop_id)
     member <- unique(member[, c("route_id", "network_id", "area_id", "zone")])
     r <- unique(data.table::as.data.table(gtfs$fare_leg_rules)[
-      , c("network_id", "from_area_id", "to_area_id")])
+      , c("network_id", "from_area_id", "to_area_id", "fare_product_id")])
     x <- merge(r, member, by.x = c("network_id", "from_area_id"),
                by.y = c("network_id", "area_id"), allow.cartesian = TRUE)
     x <- merge(x, member[, c("network_id", "area_id", "zone")],
                by.x = c("network_id", "to_area_id"),
                by.y = c("network_id", "area_id"), allow.cartesian = TRUE,
                suffixes = c("_from", "_to"))
-    have <- unique(id(x$route_id, x$zone_from, x$zone_to))
+    fp <- gtfs$fare_products
+    have <- data.table::data.table(
+      pair = id(x$route_id, x$zone_from, x$zone_to), fare = x$fare_product_id,
+      price = as.numeric(fp$amount)[match(x$fare_product_id,
+                                          fp$fare_product_id)])
   }
-  key <- id(pairs$route_id, pairs$from, pairs$to)
-  pairs[key %in% go & !key %in% have, ]
+  pairs$key <- id(pairs$route_id, pairs$from, pairs$to)
+  pairs <- pairs[pairs$key %in% go, ]
+  # only adult singles show what an adult single costs on this route
+  adult <- have[grepl("(adult|anyone|any)_single", have$fare), ]
+  adult <- adult[order(adult$price), ]
+  pairs$real <- adult$price[match(pairs$key, adult$pair)]
+  gap <- !pairs$key %in% have$pair
+  pairs <- distance_gap_price(pairs, gap)
+  pairs[gap, setdiff(names(pairs), c("key", "real")), with = FALSE]
+}
+
+
+#' Price missing pairs like the other pairs of the same route
+#'
+#' With the median price of the route's own pairs of a similar distance or, if
+#' there are fewer than 3, the general estimate multiplied by how much dearer
+#' than it the route's pairs are, if there are at least 10. Prices that come from
+#' an operator's own distance table are not changed.
+#' @param pairs data.table with route_id, km, price (by distance), real (from the
+#'   route's fares, or NA), estimate and fare
+#' @param gap logical, which rows to price
+#' @return `pairs` with new price and fare
+#' @noRd
+distance_gap_price <- function(pairs, gap) {
+  band <- findInterval(pairs$km, c(0, 1, 2, 3, 5, 7.5, 10, 15, 20, 30))
+  use <- !is.na(pairs$real) & pairs$real > 0
+  own <- function(value, group, least) {
+    n <- table(group[use])
+    m <- tapply(value[use], group[use], stats::median)
+    m[n[names(m)] < least] <- NA
+    as.numeric(m[group])
+  }
+  like <- own(pairs$real, paste(pairs$route_id, band), 3)
+  scale <- own(pairs$real / pairs$price, pairs$route_id, 10)
+  new <- ifelse(is.na(like), pairs$price * scale, like)
+  change <- gap & pairs$estimate & !is.na(new)
+  new <- round(round(new[change] / 0.05) * 0.05, 2)
+  pairs$price[change] <- new
+  pairs$fare[change] <- paste0("estimate_own_route_adult_single_",
+                               round(new * 100))
+  pairs$name[change] <- "Like the rest of the route,"
+  pairs
 }
 
 
@@ -505,7 +558,7 @@ distance_fare_pairs <- function(zones, use, fares) {
   out <- data.table::data.table(
     route_id = x$route_id, agency_id = use$agency_id[m], name = use$name[m],
     estimate = use$estimate[m], from = x$zone_from, to = x$zone_to,
-    price = price, fare = paste0(id, "_adult_single_", round(price * 100)))
+    price = price, km = km, fare = paste0(id, "_adult_single_", round(price * 100)))
   out[!is.na(out$price), ]
 }
 

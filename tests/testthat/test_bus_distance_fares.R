@@ -204,3 +204,24 @@ test_that("operators with their own prices by distance have them", {
   expect_equal(dist_price(g, 7, "57007a", "57007b", 2), 3.1)
   expect_equal(dist_price(g, 7, "57007a", "57007d", 2), 4)
 })
+
+test_that("missing pairs are priced like the rest of the route", {
+  p <- data.table::data.table(
+    route_id = rep(c("a", "b", "c"), c(12, 11, 2)),
+    km = c(rep(0.5, 3), rep(4, 7), 0.6, 12, rep(4, 10), 0.5, 4, 0.5),
+    price = 2, estimate = TRUE, name = "Scotland", fare = "x",
+    real = c(rep(1, 3), rep(4, 7), NA, NA, rep(3, 10), NA, 1, NA))
+  gap <- is.na(p$real)
+  out <- distance_gap_price(p, gap)
+  expect_equal(out$price[gap],
+               c(1,     # the median of the same distance
+                 4,     # none of the same distance: twice the estimate
+                 3,     # one and a half times
+                 2))    # too few prices on the route: the estimate
+  expect_equal(out$fare[gap][c(1, 4)],
+               c("estimate_own_route_adult_single_100", "x"))
+  expect_equal(out[!gap, ], p[!gap, ])
+  # an operator's own prices are not scaled
+  p$estimate <- FALSE
+  expect_equal(distance_gap_price(p, gap), p)
+})
