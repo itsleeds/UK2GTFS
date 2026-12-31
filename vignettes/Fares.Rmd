@@ -365,6 +365,46 @@ fares archive against a regional GTFS does not flood the log.
 `transxchange2gtfs()` has its own `ncores` argument for building the timetable
 feed in parallel.
 
+## Scotland and Wales
+
+Publishing fares in BODS is a legal duty only in England, but some Scottish and
+Welsh operators do it too, among them Stagecoach, Arriva and West Coast Motors.
+Add those first, in the same way as English fares. In October 2026 they priced
+about 27% of bus trips in Scotland and 31% in Wales. Two more functions fill some
+of the gaps:
+
+```{r scotland}
+scotland <- transxchange2gtfs("S.zip", ncores = 2)
+
+# 1. published fares
+scotland <- gtfs_add_fares(scotland, netex, trip_type = "single",
+                           user_type = c("adult", "anyone"),
+                           travel_date = "2026-10-07")
+# 2. flat fares, for routes that still have none
+scotland <- gtfs_add_flat_fares(scotland, travel_date = "2026-10-07")
+# 3. the government's GBP 2 cap
+scotland <- gtfs_cap_fares(scotland, travel_date = "2026-10-07")
+```
+
+**Flat fares.** `gtfs_add_flat_fares()` has presets for Lothian, First Glasgow,
+the Glasgow Subway, Cardiff Bus and Newport Bus. `bus_flat_fares()` returns them
+as a table with the source of each price. Edit it to change a price or add an
+operator. A route that leaves the area of a fare gets no price.
+
+**Fare caps.** `gtfs_cap_fares()` lowers fares that are above the cap. It does not
+make fares, so a route without any stays without. `scotland_fare_caps()` has the
+two caps in Scotland, with their areas and operators. `bus_fare_cap()` describes
+other caps.
+
+* **Trips that leave the area keep their full fare**, which can be too high. The
+  passenger really pays the cap for the part inside and the ordinary fare for the
+  rest, but the published fares do not say how to divide them.
+* **Check the dates.** Caps and prices change often. The presets were read on 31
+  December 2026, and `travel_date` chooses those in force on one day.
+* **Check what is labelled as an adult single.** Stagecoach labels some job seeker
+  and family tickets that way. Look at `netex_fare_types()` and choose with
+  `product_name`.
+
 ## Transport for London bus and tram fares
 
 Transport for London (TfL) buses are not in the BODS fares archive, and TfL

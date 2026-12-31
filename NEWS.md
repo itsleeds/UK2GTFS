@@ -1,5 +1,14 @@
 # UK2GTFS (development version)
 
+* New `gtfs_cap_fares()` limits single bus fares to a government fare cap, by
+  area, operator and date, in GTFS v1 and Fares v2. `scotland_fare_caps()` has
+  the GBP 2 caps in Strathclyde and in the Highlands and Islands, and
+  `bus_fare_cap()` describes others, such as England's. Trips that leave the
+  area of the cap keep their full fare.
+* New `gtfs_add_flat_fares()` adds flat adult singles for operators that are not
+  in the Bus Open Data Service fares. `bus_flat_fares()` has presets for Lothian,
+  First Glasgow, the Glasgow Subway, Cardiff Bus and Newport Bus. See the *Adding
+  Fares* vignette.
 * `ATOC_shapes()`, and so `atoc2gtfs(shapes = TRUE)`, no longer leaves out most
   shapes. The first call of a trip has no line leading to it, which was taken to
   mean that the trip could not be routed, so the trip was skipped.
