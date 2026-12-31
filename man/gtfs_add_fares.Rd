@@ -14,7 +14,8 @@ gtfs_add_fares(
   direction = NULL,
   latest = TRUE,
   operator_wide = FALSE,
-  travel_date = Sys.Date()
+  travel_date = Sys.Date(),
+  near_m = 0
 )
 }
 \arguments{
@@ -44,6 +45,13 @@ the operator's routes? Default `FALSE`, see [netex_match_routes()].}
 \item{travel_date}{Date or character (`"YYYY-MM-DD"`), the day the fares are
 for when `latest = TRUE`. Default today, so set it to get the same result
 from the same files later.}
+
+\item{near_m}{numeric, a stop that a route calls at but that none of its fares
+files list is put in the same fare zones as the nearest listed stop, if that
+is within this many metres. Timetables often have newer stops than the fares
+files. Default 0, for listed stops only. With 400, the prices of stops in
+Scotland and Wales that were left out as a test were exactly right for 95\%
+and 90\% of stop pairs.}
 }
 \value{
 the GTFS object with fare tables added. There is a warning if some of

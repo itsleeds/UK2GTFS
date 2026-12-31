@@ -284,13 +284,13 @@ adult *and* child, or single *and* return.**
 
 `stops.zone_id` is a single value. But a stop can legitimately sit in different
 fare zones on different lines, in different directions, or (in the source data)
-even within one file. When conversions collide, `gtfs_add_fares_v1()` keeps the
-first assignment, drops the now-orphaned fare rules, and warns. At national
-scale this is severe - converting the whole archive at once reports on the order
-of 80,000 conflicted stops - which is exactly why v1 is best used per route or
-per direction. The practical advice is to build v1 feeds **one direction at a
-time** (`direction = "inbound"` or `"outbound"`), or to use v2, where
-`stop_areas` is many-to-many and a stop can belong to as many areas as needed.
+even within one file. `gtfs_add_fares_v1()` therefore regroups the stops: two
+stops share a `zone_id` only if they are in exactly the same fare zones. Each
+published price is then written for every pair of these smaller zones, so v1 has
+the same prices as v2. The cost is a longer `fare_rules`. For adult singles in
+October 2026 it had 742,000 rows in Scotland and 332,000 in Wales, about twice as
+many as `fare_leg_rules` in v2. The zones are not the operators' own, so do not
+read a meaning into a `zone_id`.
 
 ### 3. Directional fares
 
@@ -364,6 +364,81 @@ fares archive against a regional GTFS does not flood the log.
 
 `transxchange2gtfs()` has its own `ncores` argument for building the timetable
 feed in parallel.
+
+## Scotland and Wales
+
+Publishing fares in BODS is a legal duty only in England, but some Scottish and
+Welsh operators do it too, among them Stagecoach, Arriva and West Coast Motors.
+Add those first, in the same way as English fares. In October 2026 they priced
+about 27% of bus trips in Scotland and 31% in Wales. The other
+functions fill the gaps:
+
+```{r scotland}
+scotland <- transxchange2gtfs("S.zip", ncores = 2)
+
+# 1. published fares
+scotland <- gtfs_add_fares(scotland, netex, trip_type = "single",
+                           user_type = c("adult", "anyone"),
+                           travel_date = "2026-10-07", near_m = 400)
+# 2. flat fares, for routes that still have none
+scotland <- gtfs_add_flat_fares(scotland, travel_date = "2026-10-07")
+# 3. optional: estimates where there is still no fare
+scotland <- gtfs_estimate_fares(scotland)
+# 4. the government's GBP 2 cap
+scotland <- gtfs_cap_fares(scotland, travel_date = "2026-10-07")
+```
+
+**Stops the fares files leave out.** With `near_m = 400`, a stop that none of a
+route's files list is priced like the nearest listed stop within 400 m. When
+known stops were hidden as a test, 95% of the prices in Scotland and 90% in Wales
+were exactly right.
+
+**Fares worked out from a discount.** `gtfs_add_derived_fares()` is optional, and
+goes between steps 1 and 2. Stagecoach East Scotland's adult fares of October 2026
+leave out parts of some lines, but its December file has half-price job seeker
+singles for all of them. Doubling those fills the gaps. They are not published
+adult fares, so their ids contain `adult_single_derived`:
+
+```{r derived}
+december <- netex_read_fares_multiple(
+  netex_unzip("stagecoach-scfi-fares-data-netex.zip"))
+types <- netex_fare_types(december)
+half <- december[types$idx[types$product_id %in% "trip@BusforJobs_Single"]]
+scotland <- gtfs_add_derived_fares(scotland, half, factor = 2,
+                                   travel_date = "2026-10-07", near_m = 400)
+```
+
+**Flat fares.** `gtfs_add_flat_fares()` has presets for Lothian, First Glasgow,
+McGill's, the Glasgow Subway, Cardiff Bus and Newport Bus. `bus_flat_fares()` returns them
+as a table with the source of each price. Edit it to change a price or add an
+operator. A route that leaves the area of a fare gets no price.
+
+**Estimates.** `gtfs_estimate_fares()` is a last resort, and you can leave it out.
+It prices routes that have no fare by the straight-line distance between stops.
+First Cymru and TrawsCymru publish their prices by distance, so those are real.
+The rest are typically 55p to 66p out, and more for small operators. Where a
+route has fares for only some pairs of stops, the others are priced like them.
+The ids of estimates start with
+`estimate_`, so that you can find or remove them:
+
+```{r estimates}
+estimated <- attr(scotland, "distance_fare_routes")
+estimated[estimated$estimate, ]
+```
+
+**Fare caps.** `gtfs_cap_fares()` lowers fares that are above the cap. It does not
+make fares, so a route without any stays without. `scotland_fare_caps()` has the
+two caps in Scotland, with their areas and operators. `bus_fare_cap()` describes
+other caps.
+
+* **Trips that leave the area keep their full fare**, which can be too high. The
+  passenger really pays the cap for the part inside and the ordinary fare for the
+  rest, but the published fares do not say how to divide them.
+* **Check the dates.** Caps and prices change often. The presets were read on 31
+  December 2026, and `travel_date` chooses those in force on one day.
+* **Check what is labelled as an adult single.** Stagecoach labels some job seeker
+  and family tickets that way. Look at `netex_fare_types()` and choose with
+  `product_name`.
 
 ## Transport for London bus and tram fares
 

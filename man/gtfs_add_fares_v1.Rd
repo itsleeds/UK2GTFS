@@ -9,7 +9,8 @@ gtfs_add_fares_v1(
   netex_list,
   payment_method = 0L,
   operator_wide = FALSE,
-  all_fares = netex_list
+  all_fares = netex_list,
+  near_m = 0
 )
 }
 \arguments{
@@ -25,6 +26,8 @@ product(s) you want, see [netex_filter_fares()]).}
 
 \item{all_fares}{list of parsed NeTEx fare objects before any were filtered
 out. Only used to say in a warning which routes have other kinds of fare.}
+
+\item{near_m}{numeric, see [gtfs_add_fares()].}
 }
 \value{
 the GTFS object with `fare_attributes`, `fare_rules` and a
@@ -37,7 +40,14 @@ files and attaches them to a GTFS object. A `zone_id` column is added to
 origin-zone / destination-zone pair on a route to a fare.
 }
 \details{
-Because GTFS v1 stores a single `zone_id` per stop, this works cleanly for a
-single route; when several routes share a stop but place it in different
-fare zones only the first assignment is kept (with a warning).
+GTFS v1 allows a stop only one `zone_id`, but each NeTEx file has its own fare
+zones, so a stop shared by several routes is in several of them. The stops are
+therefore regrouped: two stops share a `zone_id` only if every fare zone that
+has one of them has the other too, and each price is written for every pair of
+these smaller zones. No published price is lost, but `fare_rules` is longer
+than it would be with the operators' own zones. Each `zone_id` is the
+`stop_id` of one of its stops.
+
+Zones from another source, such as [gtfs_add_railfares()], are kept. If bus
+fares divide one of them, its earlier `fare_rules` are repeated for each part.
 }

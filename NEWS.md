@@ -1,5 +1,31 @@
 # UK2GTFS (development version)
 
+* New `gtfs_cap_fares()` limits single bus fares to a government fare cap, by
+  area, operator and date, in GTFS v1 and Fares v2. `scotland_fare_caps()` has
+  the GBP 2 caps in Strathclyde and in the Highlands and Islands, and
+  `bus_fare_cap()` describes others, such as England's. Trips that leave the
+  area of the cap keep their full fare.
+* New `gtfs_add_flat_fares()` adds flat adult singles for operators that are not
+  in the Bus Open Data Service fares. `bus_flat_fares()` has presets for Lothian,
+  First Glasgow, the Glasgow Subway, Cardiff Bus and Newport Bus. See the *Adding
+  Fares* vignette.
+* New `gtfs_estimate_fares()` is a separate fallback for bus routes in Scotland
+  and Wales that have no actual fare. It prices them, and stop pairs without a fare on
+  other routes, by straight-line distance.
+  No other function calls it, actual fares are not changed, and the
+  ids and names of its fares say that they are estimates. `bus_distance_fares()`
+  has the prices by distance and their errors, and the published ones of First
+  Cymru and TrawsCymru.
+* New `gtfs_add_derived_fares()` is an optional step that works out adult singles
+  from a published discounted fare, where there is no adult fare. It was written
+  for Stagecoach East Scotland's half-price job seeker singles, and labels what it
+  adds as derived.
+* `gtfs_add_fares(fares_version = 1)` no longer loses the fares of routes that
+  share stops. Stops are regrouped into zones small enough to fit every route's
+  fares, so v1 now has the same prices as v2. `fare_rules` is longer, and
+  `zone_id`s are now `stop_id`s.
+* `gtfs_add_fares()` has a new argument, `near_m`, to price stops that the fares
+  files leave out like the nearest listed stop.
 * `ATOC_shapes()`, and so `atoc2gtfs(shapes = TRUE)`, no longer leaves out most
   shapes. The first call of a trip has no line leading to it, which was taken to
   mean that the trip could not be routed, so the trip was skipped.
