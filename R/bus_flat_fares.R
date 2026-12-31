@@ -298,24 +298,10 @@ gtfs_add_flat_fares_v1 <- function(gtfs, use) {
 #' @param use routes to price, from flat_fare_routes()
 #' @noRd
 gtfs_add_flat_fares_v2 <- function(gtfs, use) {
-  gtfs <- tfl_drop_route_network_id(gtfs)
   use$network_id <- paste0("flat_", netex_sanitize_id(use$name))
   one <- use[!duplicated(use$network_id), ]
   product <- paste0(one$network_id, "_adult_single")
-
-  # gtfs_add_fares() can leave a route in a network that has no fares, and a
-  # route may only be in one network
-  old <- gtfs$route_networks
-  empty <- unique(old$network_id[as.character(old$route_id) %in% use$route_id])
-  gtfs[["route_networks"]] <- tfl_drop_rows(old, "route_id", use$route_id)
-  gtfs[["networks"]] <- tfl_drop_rows(
-    gtfs$networks, "network_id",
-    setdiff(empty, gtfs$route_networks$network_id))
-
-  gtfs$networks <- rbind_fares(gtfs$networks, data.table::data.table(
-    network_id = one$network_id, network_name = one$name))
-  gtfs$route_networks <- rbind_fares(gtfs$route_networks, data.table::data.table(
-    network_id = use$network_id, route_id = use$route_id))
+  gtfs <- fares_set_network(gtfs, use$network_id, use$name, use$route_id)
   gtfs$rider_categories <- netex_add_riders(
     gtfs$rider_categories,
     data.table::data.table(rider_category_id = "adult",
@@ -334,5 +320,30 @@ gtfs_add_flat_fares_v2 <- function(gtfs, use) {
       from_area_id = NA_character_,
       to_area_id = NA_character_,
       fare_product_id = product))
+  gtfs
+}
+
+
+#' Put routes that have no Fares v2 fare in new networks
+#' @param gtfs GTFS object
+#' @param network_id,network_name,route_id character, one of each per route
+#' @noRd
+fares_set_network <- function(gtfs, network_id, network_name, route_id) {
+  gtfs <- tfl_drop_route_network_id(gtfs)
+  # gtfs_add_fares() can leave a route in a network that has no fares, and a
+  # route may only be in one network
+  old <- gtfs$route_networks
+  empty <- unique(old$network_id[as.character(old$route_id) %in% route_id])
+  gtfs[["route_networks"]] <- tfl_drop_rows(old, "route_id", route_id)
+  gtfs[["networks"]] <- tfl_drop_rows(
+    gtfs$networks, "network_id",
+    setdiff(empty, gtfs$route_networks$network_id))
+
+  one <- !duplicated(network_id)
+  gtfs$networks <- rbind_fares(gtfs$networks, data.table::data.table(
+    network_id = network_id[one], network_name = network_name[one]))
+  gtfs$route_networks <- rbind_fares(
+    gtfs$route_networks,
+    data.table::data.table(network_id = network_id, route_id = route_id))
   gtfs
 }

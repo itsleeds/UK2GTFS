@@ -51,9 +51,12 @@ england <- bus_fare_cap(
 }
 \seealso{
 Other bus fares without NeTEx:
+\code{\link[=bus_distance_fare]{bus_distance_fare()}},
+\code{\link[=bus_distance_fares]{bus_distance_fares()}},
 \code{\link[=bus_flat_fares]{bus_flat_fares()}},
 \code{\link[=gtfs_add_flat_fares]{gtfs_add_flat_fares()}},
 \code{\link[=gtfs_cap_fares]{gtfs_cap_fares()}},
+\code{\link[=gtfs_estimate_fares]{gtfs_estimate_fares()}},
 \code{\link[=scotland_fare_caps]{scotland_fare_caps()}}
 }
 \concept{bus fares without NeTEx}

@@ -382,7 +382,9 @@ scotland <- gtfs_add_fares(scotland, netex, trip_type = "single",
                            travel_date = "2026-10-07")
 # 2. flat fares, for routes that still have none
 scotland <- gtfs_add_flat_fares(scotland, travel_date = "2026-10-07")
-# 3. the government's GBP 2 cap
+# 3. optional: estimates for routes that still have no fare
+scotland <- gtfs_estimate_fares(scotland)
+# 4. the government's GBP 2 cap
 scotland <- gtfs_cap_fares(scotland, travel_date = "2026-10-07")
 ```
 
@@ -390,6 +392,17 @@ scotland <- gtfs_cap_fares(scotland, travel_date = "2026-10-07")
 the Glasgow Subway, Cardiff Bus and Newport Bus. `bus_flat_fares()` returns them
 as a table with the source of each price. Edit it to change a price or add an
 operator. A route that leaves the area of a fare gets no price.
+
+**Estimates.** `gtfs_estimate_fares()` is a last resort, and you can leave it out.
+It prices routes that have no fare by the straight-line distance between stops.
+First Cymru publishes its prices by distance, so those are real. The rest are
+typically 55p to 66p out, and more for small operators. Their ids start with
+`estimate_`, so that you can find or remove them:
+
+```{r estimates}
+estimated <- attr(scotland, "distance_fare_routes")
+estimated[estimated$estimate, ]
+```
 
 **Fare caps.** `gtfs_cap_fares()` lowers fares that are above the cap. It does not
 make fares, so a route without any stays without. `scotland_fare_caps()` has the

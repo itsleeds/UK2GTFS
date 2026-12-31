@@ -9,6 +9,11 @@
   in the Bus Open Data Service fares. `bus_flat_fares()` has presets for Lothian,
   First Glasgow, the Glasgow Subway, Cardiff Bus and Newport Bus. See the *Adding
   Fares* vignette.
+* New `gtfs_estimate_fares()` is a separate fallback for bus routes in Scotland
+  and Wales that have no actual fare. It prices them by straight-line distance.
+  No other function calls it, routes that have a fare are not changed, and the
+  ids and names of its fares say that they are estimates. `bus_distance_fares()`
+  has the prices by distance and their errors, and First Cymru's published ones.
 * `ATOC_shapes()`, and so `atoc2gtfs(shapes = TRUE)`, no longer leaves out most
   shapes. The first call of a trip has no line leading to it, which was taken to
   mean that the trip could not be routed, so the trip was skipped.
