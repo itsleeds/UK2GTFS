@@ -151,7 +151,13 @@ bus_distance_fares <- function() {
 #' between two groups is that between the average positions of the route's stops
 #' in them. This keeps the fare tables to a manageable size, but moves each stop
 #' by up to about `zone_km` / 2. In GTFS v1 a stop can only have one zone, so
-#' stops that already have one keep it.
+#' stops that already have one keep it. Squares of 1 km put about 10% of First
+#' Cymru's trips in the next price band, for an average error of 3p.
+#'
+#' **GTFS v1.** [gtfs_add_fares()] loses all the published fares of some routes in
+#' v1, and warns about it. Those routes do not get an estimate, because an actual
+#' fare exists. They are listed in the attribute `"fares_v1_lost_routes"`, which
+#' is lost if you save and reload the GTFS first. Use v2 to have their fares.
 #'
 #' **What is left out.** Coaches, trips longer than the distances in `fares`, and
 #' routes outside the areas in `fares`. Nothing in a timetable shows that a route
@@ -225,6 +231,11 @@ gtfs_estimate_fares <- function(gtfs,
       message("GTFS v", v, ": added fares by distance to ", n, " routes",
               if (n > 0) paste0(", of which ", sum(use$estimate),
                                 " are estimates"))
+      lost <- length(attr(gtfs, "fares_v1_lost_routes"))
+      if (v == 1 && lost > 0) {
+        message(lost, " routes have published fares that GTFS v1 could not ",
+                "hold, so they have no estimate. Use fares_version = 2 for them.")
+      }
     }
   }
   if (length(report) == 0) {

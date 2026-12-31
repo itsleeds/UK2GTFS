@@ -14,6 +14,9 @@
   No other function calls it, routes that have a fare are not changed, and the
   ids and names of its fares say that they are estimates. `bus_distance_fares()`
   has the prices by distance and their errors, and First Cymru's published ones.
+* `gtfs_add_fares(fares_version = 1)` now warns when a route loses all of its
+  published fares because v1 allows one zone per stop, and records those routes.
+  `gtfs_estimate_fares()` and `gtfs_add_flat_fares()` do not price them.
 * `ATOC_shapes()`, and so `atoc2gtfs(shapes = TRUE)`, no longer leaves out most
   shapes. The first call of a trip has no line leading to it, which was taken to
   mean that the trip could not be routed, so the trip was skipped.

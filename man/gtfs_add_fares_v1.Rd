@@ -28,7 +28,8 @@ out. Only used to say in a warning which routes have other kinds of fare.}
 }
 \value{
 the GTFS object with `fare_attributes`, `fare_rules` and a
-  `stops$zone_id` column added.
+  `stops$zone_id` column added. The attribute `"fares_v1_lost_routes"` has
+  the `route_id`s that have published fares but could not keep any of them.
 }
 \description{
 Builds the original-specification GTFS fare tables from parsed NeTEx fare

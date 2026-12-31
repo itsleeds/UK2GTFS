@@ -138,3 +138,13 @@ test_that("estimates can be capped", {
     expect_equal(dist_errors(g), dist_errors(dist_test_gtfs()))
   }
 })
+
+test_that("no estimate where v1 lost the published fares", {
+  g <- dist_test_gtfs()
+  attr(g, "fares_v1_lost_routes") <- "1"
+  expect_message(out <- gtfs_estimate_fares(g, 1), "1 routes have published")
+  expect_false("1" %in% out$fare_rules$route_id)
+  # v2 can hold them, so it does not have the attribute's limit
+  out <- gtfs_estimate_fares(g, 2, silent = TRUE)
+  expect_true("1" %in% attr(out, "distance_fare_routes")$route_id)
+})

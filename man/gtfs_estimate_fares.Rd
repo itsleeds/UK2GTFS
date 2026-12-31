@@ -49,7 +49,13 @@ function in the package calls this one.
 between two groups is that between the average positions of the route's stops
 in them. This keeps the fare tables to a manageable size, but moves each stop
 by up to about \code{zone_km} / 2. In GTFS v1 a stop can only have one zone, so
-stops that already have one keep it.
+stops that already have one keep it. Squares of 1 km put about 10\% of First
+Cymru's trips in the next price band, for an average error of 3p.
+
+\strong{GTFS v1.} \code{\link[=gtfs_add_fares]{gtfs_add_fares()}} loses all the published fares of some routes in
+v1, and warns about it. Those routes do not get an estimate, because an actual
+fare exists. They are listed in the attribute \code{"fares_v1_lost_routes"}, which
+is lost if you save and reload the GTFS first. Use v2 to have their fares.
 
 \strong{What is left out.} Coaches, trips longer than the distances in \code{fares}, and
 routes outside the areas in \code{fares}. Nothing in a timetable shows that a route

@@ -197,7 +197,11 @@ fares_in_force <- function(from, to, date) {
 #' @param version 1 or 2
 #' @noRd
 fares_priced_routes <- function(gtfs, version) {
-  if (version == 1) return(as.character(gtfs$fare_rules$route_id))
+  if (version == 1) {
+    # published fares that v1 could not hold still count, see gtfs_add_fares_v1()
+    return(c(as.character(gtfs$fare_rules$route_id),
+             attr(gtfs, "fares_v1_lost_routes")))
+  }
   rn <- gtfs$route_networks
   as.character(rn$route_id[rn$network_id %in% gtfs$fare_leg_rules$network_id])
 }

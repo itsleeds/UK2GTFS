@@ -645,3 +645,25 @@ test_that("fares can be chosen by several passenger types", {
              make_fares("A", "1", "S", user = "child"))
   expect_length(netex_filter_fares(nx, user_type = c("adult", "anyone")), 2)
 })
+
+test_that("v1 records routes that lose all of their published fares", {
+  gtfs <- make_link_gtfs()
+  # X98 also calls at the stops of line 5, but in other zones
+  gtfs$stop_times$stop_id[gtfs$stop_times$trip_id == "t4"] <-
+    c("A1", "A2", "A3", "D4")
+  first <- make_fares("AAAA", "5", c("A1", "A2"))
+  second <- make_fares("BBBB", "X98", c("A1", "A2", "A3"))
+  second$zones$zone_id <- c("fs@1", "fs@1", "fs@2")
+  add <- function(g, nx, v = 1) {
+    suppressWarnings(gtfs_add_fares(g, nx, fares_version = v))
+  }
+  expect_warning(gtfs_add_fares(gtfs, list(first, second)), "lost all of them")
+  out <- add(gtfs, list(first, second))
+  expect_equal(unique(out$fare_rules$route_id), "r1")
+  expect_equal(attr(out, "fares_v1_lost_routes"), "r4")
+  expect_setequal(fares_priced_routes(out, 1), c("r1", "r4"))
+  # nothing is lost on its own, or in v2
+  expect_null(attr(add(gtfs, list(second)), "fares_v1_lost_routes"))
+  expect_setequal(add(gtfs, list(first, second), 2)$fare_leg_rules$network_id,
+                  c("net_r1", "net_r4"))
+})

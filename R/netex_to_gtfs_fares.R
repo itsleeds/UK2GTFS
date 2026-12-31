@@ -304,7 +304,8 @@ gtfs_add_fares <- function(gtfs,
 #' @param all_fares list of parsed NeTEx fare objects before any were filtered
 #'   out. Only used to say in a warning which routes have other kinds of fare.
 #' @return the GTFS object with `fare_attributes`, `fare_rules` and a
-#'   `stops$zone_id` column added.
+#'   `stops$zone_id` column added. The attribute `"fares_v1_lost_routes"` has
+#'   the `route_id`s that have published fares but could not keep any of them.
 #' @export
 gtfs_add_fares_v1 <- function(gtfs, netex_list, payment_method = 0L,
                               operator_wide = FALSE, all_fares = netex_list) {
@@ -415,6 +416,7 @@ gtfs_add_fares_v1 <- function(gtfs, netex_list, payment_method = 0L,
   # (no origin/destination) are always kept. Then drop bands left with no rule.
   realised <- unique(stats::na.omit(stops$zone_id))
   is_flat_rule <- is.na(fare_rules$origin_id) & is.na(fare_rules$destination_id)
+  published <- unique(as.character(fare_rules$route_id))
   fare_rules <- fare_rules[is_flat_rule |
                              (fare_rules$origin_id %in% realised &
                                 fare_rules$destination_id %in% realised), ]
@@ -423,6 +425,17 @@ gtfs_add_fares_v1 <- function(gtfs, netex_list, payment_method = 0L,
   gtfs$stops <- stops
   gtfs$fare_attributes <- rbind_fares(gtfs$fare_attributes, fare_attributes)
   gtfs$fare_rules <- rbind_fares(gtfs$fare_rules, fare_rules)
+
+  # Routes whose published fares did not fit in v1 have no fare_rules, so record
+  # them, or gtfs_estimate_fares() would take them for routes without a fare
+  lost <- setdiff(c(attr(gtfs, "fares_v1_lost_routes"), published),
+                  as.character(gtfs$fare_rules$route_id))
+  if (length(lost) > 0) {
+    warning(length(lost), " route(s) have published fares, but lost all of them ",
+            "because GTFS v1 allows one zone per stop. Consider ",
+            "fares_version = 2.", call. = FALSE)
+  }
+  attr(gtfs, "fares_v1_lost_routes") <- if (length(lost) > 0) lost
   gtfs
 }
 
