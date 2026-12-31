@@ -189,8 +189,10 @@ bus_distance_fares <- function() {
 #' **Missing stop pairs.** On a route where other pairs have an adult single, a
 #' missing pair gets the median price of the route's own pairs of a similar
 #' distance, or the general estimate scaled to the route's prices if there are
-#' too few. In a test on October 2026 data this was typically far closer than the
-#' general estimate, with a mean error of about 30p to 60p.
+#' too few. When known fares of October 2026 were hidden as a test, the median
+#' price was 30p out on average, against GBP 1.25 for the general estimate in
+#' Scotland. A route with almost no fares of its own still gets the general
+#' estimate: that was about a third of the trips filled in Scotland.
 #'
 #' **What is left out.** Coaches, trips longer than the distances in `fares`, and
 #' routes outside the areas in `fares`. Nothing in a timetable shows that a route
