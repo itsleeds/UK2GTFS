@@ -222,8 +222,8 @@ netex_fares_from_archive <- function(archive,
 #'   files list is put in the same fare zones as the nearest listed stop, if that
 #'   is within this many metres. Timetables often have newer stops than the fares
 #'   files. Default 0, for listed stops only. With 400, the prices of stops in
-#'   Scotland and Wales that were left out as a test were exactly right for 95%
-#'   and 90% of stop pairs.
+#'   Scotland and Wales that were left out as a test were exactly right for 95\%
+#'   and 90\% of stop pairs.
 #' @param operator_wide logical, give singles and returns that name no line to
 #'   the operator's routes? Default `FALSE`, see [netex_match_routes()].
 #' @return the GTFS object with fare tables added. There is a warning if some of

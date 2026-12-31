@@ -50,8 +50,8 @@ from the same files later.}
 files list is put in the same fare zones as the nearest listed stop, if that
 is within this many metres. Timetables often have newer stops than the fares
 files. Default 0, for listed stops only. With 400, the prices of stops in
-Scotland and Wales that were left out as a test were exactly right for 95%
-and 90% of stop pairs.}
+Scotland and Wales that were left out as a test were exactly right for 95\%
+and 90\% of stop pairs.}
 }
 \value{
 the GTFS object with fare tables added. There is a warning if some of
