@@ -392,12 +392,7 @@ distance_gap_members <- function(gtfs, calls) {
 #' @noRd
 distance_gap_pairs <- function(gtfs, version, zones, pairs) {
   id <- function(...) paste(..., sep = "\r")
-  zone <- function(route, stop) {
-    zones$zone[match(id(route, stop), id(zones$route_id, zones$stop_id))]
-  }
-  go <- fares_travelled_pairs(gtfs, unique(zones$route_id))
-  go <- unique(id(go$route_id, zone(go$route_id, go$from),
-                  zone(go$route_id, go$to)))
+  go <- distance_served_pairs(gtfs, zones)
   if (version == 1) {
     r <- gtfs$fare_rules
     fa <- gtfs$fare_attributes
@@ -405,22 +400,7 @@ distance_gap_pairs <- function(gtfs, version, zones, pairs) {
       pair = id(r$route_id, r$origin_id, r$destination_id), fare = r$fare_id,
       price = as.numeric(fa$price)[match(r$fare_id, fa$fare_id)])
   } else {
-    member <- distance_gap_members(gtfs, zones)
-    member$zone <- zone(member$route_id, member$stop_id)
-    member <- unique(member[, c("route_id", "network_id", "area_id", "zone")])
-    r <- unique(data.table::as.data.table(gtfs$fare_leg_rules)[
-      , c("network_id", "from_area_id", "to_area_id", "fare_product_id")])
-    x <- merge(r, member, by.x = c("network_id", "from_area_id"),
-               by.y = c("network_id", "area_id"), allow.cartesian = TRUE)
-    x <- merge(x, member[, c("network_id", "area_id", "zone")],
-               by.x = c("network_id", "to_area_id"),
-               by.y = c("network_id", "area_id"), allow.cartesian = TRUE,
-               suffixes = c("_from", "_to"))
-    fp <- gtfs$fare_products
-    have <- data.table::data.table(
-      pair = id(x$route_id, x$zone_from, x$zone_to), fare = x$fare_product_id,
-      price = as.numeric(fp$amount)[match(x$fare_product_id,
-                                          fp$fare_product_id)])
+    have <- distance_zone_fares_v2(gtfs, zones)
   }
   pairs$key <- id(pairs$route_id, pairs$from, pairs$to)
   pairs <- pairs[pairs$key %in% go, ]
@@ -431,6 +411,51 @@ distance_gap_pairs <- function(gtfs, version, zones, pairs) {
   gap <- !pairs$key %in% have$pair
   pairs <- distance_gap_price(pairs, gap)
   pairs[gap, setdiff(names(pairs), c("key", "real")), with = FALSE]
+}
+
+
+#' The zone pairs of each route that a bus serves
+#' @param zones data.table of route_id, stop_id and zone
+#' @return character, route_id, from and to, separated by a carriage return
+#' @noRd
+distance_served_pairs <- function(gtfs, zones) {
+  zone <- function(route, stop) {
+    zones$zone[match(paste(route, stop, sep = "\r"),
+                     paste(zones$route_id, zones$stop_id, sep = "\r"))]
+  }
+  go <- fares_travelled_pairs(gtfs, unique(zones$route_id))
+  unique(paste(go$route_id, zone(go$route_id, go$from),
+               zone(go$route_id, go$to), sep = "\r"))
+}
+
+
+#' The Fares v2 fares between groups of stops
+#' @param zones data.table of route_id, stop_id and zone. The stops of a zone must
+#'   be in the same areas of the route's fares
+#' @return data.table of route_id, from, to, pair (the three together), fare (id)
+#'   and price
+#' @noRd
+distance_zone_fares_v2 <- function(gtfs, zones) {
+  member <- distance_gap_members(gtfs, zones)
+  member$zone <- zones$zone[match(
+    paste(member$route_id, member$stop_id, sep = "\r"),
+    paste(zones$route_id, zones$stop_id, sep = "\r"))]
+  member <- unique(member[, c("route_id", "network_id", "area_id", "zone")])
+  r <- unique(data.table::as.data.table(gtfs$fare_leg_rules)[
+    , c("network_id", "from_area_id", "to_area_id", "fare_product_id")])
+  x <- merge(r, member, by.x = c("network_id", "from_area_id"),
+             by.y = c("network_id", "area_id"), allow.cartesian = TRUE)
+  x <- merge(x, member[, c("network_id", "area_id", "zone")],
+             by.x = c("network_id", "to_area_id"),
+             by.y = c("network_id", "area_id"), allow.cartesian = TRUE,
+             suffixes = c("_from", "_to"))
+  fp <- gtfs$fare_products
+  data.table::data.table(
+    route_id = x$route_id, from = x$zone_from, to = x$zone_to,
+    pair = paste(x$route_id, x$zone_from, x$zone_to, sep = "\r"),
+    fare = x$fare_product_id,
+    price = as.numeric(fp$amount)[match(x$fare_product_id,
+                                        fp$fare_product_id)])
 }
 
 
@@ -620,11 +645,12 @@ gtfs_add_distance_fares_v1 <- function(gtfs, zones, pairs) {
 #' Add fares by distance as GTFS Fares v2 tables
 #' @param gtfs GTFS object
 #' @param zones,pairs from distance_fare_zones() and distance_fare_pairs()
+#'   `pairs$title` is the name of the fare product, if there is such a column
 #' @param gap logical, keep the routes in the networks they are in?
 #' @noRd
 gtfs_add_distance_fares_v2 <- function(gtfs, zones, pairs, gap = FALSE) {
-  routes <- unique(pairs[, c("route_id", "name", "estimate")])
   if (!gap) {
+    routes <- unique(pairs[, c("route_id", "name", "estimate")])
     gtfs <- fares_set_network(gtfs, paste0("distance_", routes$route_id),
                               routes$name, routes$route_id)
   }
@@ -639,10 +665,14 @@ gtfs_add_distance_fares_v2 <- function(gtfs, zones, pairs, gap = FALSE) {
     data.table::data.table(rider_category_id = "adult",
                            rider_category_name = "Adult"))
   one <- pairs[!duplicated(pairs$fare), ]
+  title <- one[["title"]]
+  if (is.null(title)) {
+    title <- paste0(one$name, " adult single by distance",
+                    ifelse(one$estimate, " (estimate)", ""))
+  }
   gtfs$fare_products <- rbind_fares(gtfs$fare_products, data.table::data.table(
     fare_product_id = one$fare,
-    fare_product_name = paste0(one$name, " adult single by distance",
-                               ifelse(one$estimate, " (estimate)", "")),
+    fare_product_name = title,
     rider_category_id = "adult",
     fare_media_id = NA_character_,
     amount = one$price,

@@ -50,6 +50,7 @@ Other bus fares without NeTEx:
 \code{\link[=bus_distance_fares]{bus_distance_fares()}},
 \code{\link[=bus_fare_cap]{bus_fare_cap()}},
 \code{\link[=bus_flat_fares]{bus_flat_fares()}},
+\code{\link[=gtfs_add_derived_fares]{gtfs_add_derived_fares()}},
 \code{\link[=gtfs_add_flat_fares]{gtfs_add_flat_fares()}},
 \code{\link[=gtfs_cap_fares]{gtfs_cap_fares()}},
 \code{\link[=gtfs_estimate_fares]{gtfs_estimate_fares()}}

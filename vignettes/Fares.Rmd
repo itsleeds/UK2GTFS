@@ -393,6 +393,21 @@ route's files list is priced like the nearest listed stop within 400 m. When
 known stops were hidden as a test, 95% of the prices in Scotland and 90% in Wales
 were exactly right.
 
+**Fares worked out from a discount.** `gtfs_add_derived_fares()` is optional, and
+goes between steps 1 and 2. Stagecoach East Scotland's adult fares of October 2026
+leave out parts of some lines, but its December file has half-price job seeker
+singles for all of them. Doubling those fills the gaps. They are not published
+adult fares, so their ids contain `adult_single_derived`:
+
+```{r derived}
+december <- netex_read_fares_multiple(
+  netex_unzip("stagecoach-scfi-fares-data-netex.zip"))
+types <- netex_fare_types(december)
+half <- december[types$idx[types$product_id %in% "trip@BusforJobs_Single"]]
+scotland <- gtfs_add_derived_fares(scotland, half, factor = 2,
+                                   travel_date = "2026-10-07", near_m = 400)
+```
+
 **Flat fares.** `gtfs_add_flat_fares()` has presets for Lothian, First Glasgow,
 McGill's, the Glasgow Subway, Cardiff Bus and Newport Bus. `bus_flat_fares()` returns them
 as a table with the source of each price. Edit it to change a price or add an

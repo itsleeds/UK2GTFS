@@ -16,6 +16,10 @@
   ids and names of its fares say that they are estimates. `bus_distance_fares()`
   has the prices by distance and their errors, and the published ones of First
   Cymru and TrawsCymru.
+* New `gtfs_add_derived_fares()` is an optional step that works out adult singles
+  from a published discounted fare, where there is no adult fare. It was written
+  for Stagecoach East Scotland's half-price job seeker singles, and labels what it
+  adds as derived.
 * `gtfs_add_fares(fares_version = 1)` no longer loses the fares of routes that
   share stops. Stops are regrouped into zones small enough to fit every route's
   fares, so v1 now has the same prices as v2. `fare_rules` is longer, and
