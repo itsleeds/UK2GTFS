@@ -16,8 +16,8 @@ so it must be unique.}
 \item{area}{the first characters of the \code{stop_id}s (ATCO codes) in the
 area of the fare, separated by spaces, or \code{NA} for no limit. A route is
 only priced if all its stops are in the area.}
-\item{exclude}{regular expression for the \code{route_short_name}s that do not
-have this fare, or \code{NA}.}
+\item{exclude}{Perl regular expression for the \code{route_short_name}s that do
+not have this fare, or \code{NA}.}
 \item{from_date,to_date}{first and last day of the fare. \code{NA} in
 \code{to_date} means that no end is known.}
 \item{source}{web page with the price.}
@@ -34,8 +34,10 @@ The prices were read on 31 December 2026 from the pages in \code{source}.
 The package does not check for later changes, so compare them with those
 pages before relying on them. These simplifications apply:
 \itemize{
-\item \emph{Lothian City Buses}: not the Airlink and Skylink airport buses (100,
-200, 300 and 400) or night buses, which have fares of their own.
+\item \emph{Lothian City Buses}: not the airport buses numbered 100, 200, 300 and
+400. Night buses and the Airlink (100) have rows of their own.
+\item \emph{Lothian Airlink}: the fare to or from the airport. Trips between Maybury
+and the city centre or the airport are GBP 3.50, which is not included.
 \item \emph{East Coast Buses and Lothian Country} charge by zone. Only routes that
 stay in the City of Edinburgh are priced. The council area stands in for
 zones A and B.
@@ -46,8 +48,11 @@ cheaper fare of GBP 2.20, which is not included.
 \item \emph{Newport Bus}: the City Single. Routes that leave the city are left out,
 as is the cheaper CityHop fare for two or three stops.
 \item \emph{First Glasgow}: it charges GBP 2 for every single because of the fare
-cap in Strathclyde, so this fare lasts only as long as the cap. The
-airport express (500) and night buses are left out.
+cap in Strathclyde, so this fare lasts only as long as the cap. That
+includes the airport express (500). Night buses are left out.
+\item \emph{McGill's in Strathclyde}: its cheapest single was GBP 1.95 even before
+its last known price rise (January 2025), so in practice every single
+costs the GBP 2 of the cap, on night buses too.
 }
 
 Edinburgh Trams is not included, because its one line has a different fare

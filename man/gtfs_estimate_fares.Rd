@@ -9,6 +9,7 @@ gtfs_estimate_fares(
   fares_version = 1,
   fares = bus_distance_fares(),
   zone_km = 1,
+  gaps = TRUE,
   silent = FALSE
 )
 }
@@ -25,13 +26,18 @@ has the first that fits it. Default \code{\link[=bus_distance_fares]{bus_distanc
 \item{zone_km}{numeric, size of the squares that stops are grouped in, in
 kilometres. Smaller is more exact but makes more fare rules. Default 1.}
 
+\item{gaps}{logical, also price the stop pairs that have no fare on routes
+where other pairs do? Default \code{TRUE}. The published prices of those routes
+do not change.}
+
 \item{silent}{logical, if \code{FALSE} (default) a message says how many routes
 were priced.}
 }
 \value{
 the GTFS object with fare tables added. The attribute
 \code{"distance_fare_routes"} is a data.table of the routes that were given a
-price: \code{fares_version}, \code{route_id}, \code{name} of the fare and \code{estimate}.
+price: \code{fares_version}, \code{route_id}, \code{name} of the fare, \code{estimate}, and \code{gap},
+which is \code{TRUE} if only stop pairs without a fare were priced.
 }
 \description{
 A last resort for bus routes that have no fare from any other source. It
@@ -51,11 +57,6 @@ in them. This keeps the fare tables to a manageable size, but moves each stop
 by up to about \code{zone_km} / 2. In GTFS v1 a stop can only have one zone, so
 stops that already have one keep it. Squares of 1 km put about 10\% of First
 Cymru's trips in the next price band, for an average error of 3p.
-
-\strong{GTFS v1.} \code{\link[=gtfs_add_fares]{gtfs_add_fares()}} loses all the published fares of some routes in
-v1, and warns about it. Those routes do not get an estimate, because an actual
-fare exists. They are listed in the attribute \code{"fares_v1_lost_routes"}, which
-is lost if you save and reload the GTFS first. Use v2 to have their fares.
 
 \strong{What is left out.} Coaches, trips longer than the distances in \code{fares}, and
 routes outside the areas in \code{fares}. Nothing in a timetable shows that a route

@@ -9,8 +9,10 @@
 #'   The package does not check for later changes, so compare them with those
 #'   pages before relying on them. These simplifications apply:
 #'
-#'   * *Lothian City Buses*: not the Airlink and Skylink airport buses (100,
-#'     200, 300 and 400) or night buses, which have fares of their own.
+#'   * *Lothian City Buses*: not the airport buses numbered 100, 200, 300 and
+#'     400. Night buses and the Airlink (100) have rows of their own.
+#'   * *Lothian Airlink*: the fare to or from the airport. Trips between Maybury
+#'     and the city centre or the airport are GBP 3.50, which is not included.
 #'   * *East Coast Buses and Lothian Country* charge by zone. Only routes that
 #'     stay in the City of Edinburgh are priced. The council area stands in for
 #'     zones A and B.
@@ -21,8 +23,11 @@
 #'   * *Newport Bus*: the City Single. Routes that leave the city are left out,
 #'     as is the cheaper CityHop fare for two or three stops.
 #'   * *First Glasgow*: it charges GBP 2 for every single because of the fare
-#'     cap in Strathclyde, so this fare lasts only as long as the cap. The
-#'     airport express (500) and night buses are left out.
+#'     cap in Strathclyde, so this fare lasts only as long as the cap. That
+#'     includes the airport express (500). Night buses are left out.
+#'   * *McGill's in Strathclyde*: its cheapest single was GBP 1.95 even before
+#'     its last known price rise (January 2025), so in practice every single
+#'     costs the GBP 2 of the cap, on night buses too.
 #'
 #'   Edinburgh Trams is not included, because its one line has a different fare
 #'   to the airport.
@@ -36,8 +41,8 @@
 #'     \item{area}{the first characters of the `stop_id`s (ATCO codes) in the
 #'       area of the fare, separated by spaces, or `NA` for no limit. A route is
 #'       only priced if all its stops are in the area.}
-#'     \item{exclude}{regular expression for the `route_short_name`s that do not
-#'       have this fare, or `NA`.}
+#'     \item{exclude}{Perl regular expression for the `route_short_name`s that do
+#'       not have this fare, or `NA`.}
 #'     \item{from_date,to_date}{first and last day of the fare. `NA` in
 #'       `to_date` means that no end is known.}
 #'     \item{source}{web page with the price.}
@@ -53,9 +58,16 @@
 #' @md
 bus_flat_fares <- function() {
   lothian <- "https://www.lothianbuses.com/news/2026/01/fares-revision/"
+  cap <- "https://www.firstbus.co.uk/greater-glasgow/tickets/ps2-fare-cap"
+  strathclyde <- paste(c("607", fare_cap_prefixes("Strathclyde")),
+                       collapse = " ")
   x <- list(
     list("Lothian City Buses", "LOTH", 2.40, NA, "^(N|[1-4]00$)",
          "2026-02-22", lothian),
+    list("Lothian NightBus", "LOTH", 3.50, NA, "^[^N]", "2026-02-22",
+         "https://www.lothianbuses.com/nightbus/"),
+    list("Lothian Airlink", "LOTH", 6.00, NA, "^(?!100$)", "2026-02-22",
+         "https://lothianbuses.com/airport"),
     list("East Coast Buses in Edinburgh", "ECBU", 2.40, "620", "^N",
          "2026-02-22", lothian),
     list("Lothian Country in Edinburgh", "NELB", 2.40, "620", "^N",
@@ -66,10 +78,9 @@ bus_flat_fares <- function() {
          NA, "https://www.cardiffbus.com/on-the-bus-fares"),
     list("Newport Bus city", "NWPT", 2.75, "531", "^N", "2026-03-29",
          "https://www.newportbus.co.uk/fares-newport-zone"),
-    list("First Glasgow", "FGLA", 2.00,
-         paste(c("607", fare_cap_prefixes("Strathclyde")), collapse = " "),
-         "^(N|500$)", "2026-09-07",
-         "https://www.firstbus.co.uk/greater-glasgow/tickets/ps2-fare-cap"))
+    list("First Glasgow", "FGLA", 2.00, strathclyde, "^N", "2026-09-07", cap),
+    list("McGill's in Strathclyde", "MCGL", 2.00, strathclyde, NA,
+         "2026-09-07", "https://www.mcgillsbuses.co.uk/ps2-fare-cap"))
   col <- function(i) unlist(lapply(x, `[[`, i))
   data.frame(name = col(1), operator = col(2), price = as.numeric(col(3)),
              area = as.character(col(4)), exclude = as.character(col(5)),
@@ -192,16 +203,49 @@ fares_in_force <- function(from, to, date) {
 }
 
 
+#' Stop pairs that passengers can travel between on each route
+#' @param gtfs GTFS object
+#' @param route_ids character
+#' @return data.table of route_id, from and to (stop_ids), with `from` called at
+#'   before `to` on some trip
+#' @noRd
+fares_travelled_pairs <- function(gtfs, route_ids) {
+  route_id <- stop_id <- trip_id <- NULL
+  m <- match(gtfs$stop_times$trip_id, gtfs$trips$trip_id)
+  x <- data.table::data.table(
+    route_id = as.character(gtfs$trips$route_id)[m],
+    trip_id = as.character(gtfs$stop_times$trip_id),
+    stop_id = as.character(gtfs$stop_times$stop_id),
+    seq = as.integer(gtfs$stop_times$stop_sequence))
+  x <- x[x$route_id %in% route_ids, ]
+  x <- x[order(x$trip_id, x$seq), ]
+  # most trips of a route call at the same stops, so do each list once
+  lists <- x[, list(stops = paste(stop_id, collapse = "\r")),
+             by = c("route_id", "trip_id")]
+  lists <- unique(lists[, c("route_id", "stops")])
+  stops <- strsplit(lists$stops, "\r", fixed = TRUE)
+  out <- lapply(seq_along(stops), function(i) {
+    n <- length(stops[[i]])
+    from <- rep(seq_len(n), n - seq_len(n))
+    to <- from + sequence(n - seq_len(n))
+    data.table::data.table(route_id = lists$route_id[i],
+                           from = stops[[i]][from], to = stops[[i]][to])
+  })
+  if (length(out) == 0) {
+    return(data.table::data.table(route_id = character(), from = character(),
+                                  to = character()))
+  }
+  out <- unique(data.table::rbindlist(out))
+  out[out$from != out$to, ]
+}
+
+
 #' Routes that already have a fare
 #' @param gtfs GTFS object
 #' @param version 1 or 2
 #' @noRd
 fares_priced_routes <- function(gtfs, version) {
-  if (version == 1) {
-    # published fares that v1 could not hold still count, see gtfs_add_fares_v1()
-    return(c(as.character(gtfs$fare_rules$route_id),
-             attr(gtfs, "fares_v1_lost_routes")))
-  }
+  if (version == 1) return(as.character(gtfs$fare_rules$route_id))
   rn <- gtfs$route_networks
   as.character(rn$route_id[rn$network_id %in% gtfs$fare_leg_rules$network_id])
 }
@@ -249,7 +293,7 @@ flat_fare_routes <- function(gtfs, fares, priced) {
     }
     leaves <- unique(stops$route_id[!inside])
     excluded <- !is.na(fares$exclude[k]) &
-      grepl(fares$exclude[k], x$route_short_name)
+      grepl(fares$exclude[k], x$route_short_name, perl = TRUE)
     reason <- rep("flat fare", nrow(x))
     reason[x$route_id %in% leaves] <- "leaves the area of the fare"
     reason[!x$route_id %in% stops$route_id] <- "no stops"

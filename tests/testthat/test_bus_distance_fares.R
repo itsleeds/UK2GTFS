@@ -139,12 +139,68 @@ test_that("estimates can be capped", {
   }
 })
 
-test_that("no estimate where v1 lost the published fares", {
+test_that("stop pairs without a fare are estimated, and others are kept", {
   g <- dist_test_gtfs()
-  attr(g, "fares_v1_lost_routes") <- "1"
-  expect_message(out <- gtfs_estimate_fares(g, 1), "1 routes have published")
-  expect_false("1" %in% out$fare_rules$route_id)
-  # v2 can hold them, so it does not have the attribute's limit
-  out <- gtfs_estimate_fares(g, 2, silent = TRUE)
-  expect_true("1" %in% attr(out, "distance_fare_routes")$route_id)
+  # published fares for a to b and b to c of route 1, but not a to c or to d.
+  # c and d are in no zone together with a price
+  s <- paste0("61401", letters[1:4])
+  nx <- list(list(
+    meta = data.table::data.table(
+      file = "f", operator_noc = "MCGL", operator_name = "M",
+      line_id = NA_character_, line_public_code = "1",
+      line_private_code = NA_character_, line_name = "1", direction = "inbound",
+      product_id = "p", product_name = "adult single",
+      product_type = NA_character_, trip_type = "single", user_type = "adult",
+      user_name = "adult", currency = "GBP", valid_from = "2026-01-01",
+      valid_to = NA_character_, fare_kind = "zonal"),
+    lines = data.table::data.table(operator_noc = "MCGL", line_public_code = "1"),
+    stops = data.table::data.table(stop_id = s[1:3]),
+    zones = data.table::data.table(zone_id = c("z1", "z2", "z3"),
+                                   zone_name = "Z", stop_id = s[1:3]),
+    prices = data.table::data.table(price_group = "b", amount = 0.5),
+    fares = data.table::data.table(from_zone = c("z1", "z2"),
+                                   to_zone = c("z2", "z3"), price_group = "b",
+                                   amount = 0.5, dme_id = "d")))
+  for (v in 1:2) {
+    pub <- suppressWarnings(gtfs_add_fares(g, nx, fares_version = v))
+    off <- gtfs_estimate_fares(pub, v, gaps = FALSE, silent = TRUE)
+    expect_false("1" %in% attr(off, "distance_fare_routes")$route_id)
+    out <- gtfs_estimate_fares(pub, v, silent = TRUE)
+    r <- attr(out, "distance_fare_routes")
+    expect_true(r$gap[r$route_id == "1"])
+    expect_false(any(r$gap[r$route_id != "1"]))
+    expect_equal(dist_price(out, 1, s[1], s[2], v), 0.5)
+    expect_equal(dist_price(out, 1, s[2], s[3], v), 0.5)
+    # 6 km and 9 km
+    scotland <- bus_distance_fares()$Scotland
+    expect_equal(dist_price(out, 1, s[1], s[3], v),
+                 distance_fare_price(scotland, 6))
+    expect_equal(dist_price(out, 1, s[1], s[4], v),
+                 distance_fare_price(scotland, 9))
+    # no bus goes this way
+    expect_true(is.na(dist_price(out, 1, s[3], s[1], v)))
+    expect_equal(dist_errors(out), dist_errors(g))
+    expect_warning(gtfs_estimate_fares(out, v, silent = TRUE), "No routes")
+  }
+  # a route with a flat fare has no gaps
+  pub$fare_leg_rules$from_area_id <- NA_character_
+  pub$fare_leg_rules$to_area_id <- NA_character_
+  expect_false("1" %in% attr(gtfs_estimate_fares(pub, 2, silent = TRUE),
+                             "distance_fare_routes")$route_id)
+})
+
+test_that("operators with their own prices by distance have them", {
+  g <- dist_test_gtfs()
+  g$routes$agency_id[c(1, 4)] <- c("TRDU", "FABD")
+  g$agency <- rbind(g$agency, transform(g$agency[1, ], agency_id = "TRDU"),
+                    transform(g$agency[1, ], agency_id = "FABD"))
+  g$routes$route_short_name[c(1, 4, 7)] <- c("22", "3", "T4")
+  g <- gtfs_estimate_fares(g, 2, silent = TRUE)
+  r <- attr(g, "distance_fare_routes")
+  expect_equal(r$name[match(c("1", "4", "7"), r$route_id)],
+               c("Xplore Dundee", "First Aberdeen", "TrawsCymru"))
+  expect_equal(r$estimate[match(c("1", "7"), r$route_id)], c(TRUE, FALSE))
+  # 25 km is 15.5 miles, and 75 km has the top price
+  expect_equal(dist_price(g, 7, "57007a", "57007b", 2), 3.1)
+  expect_equal(dist_price(g, 7, "57007a", "57007d", 2), 4)
 })

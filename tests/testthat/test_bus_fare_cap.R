@@ -71,6 +71,14 @@ test_that("flat fares go to the right routes", {
     expect_equal(price(g, 7), 2)
     expect_equal(price(g, 8), 1.80)
     r <- attr(g, "flat_fare_routes")
+    # the Airlink and NightBus have prices of their own
+    expect_equal(r$name[r$route_id == "6"], "Lothian Airlink")
+    expect_equal(price(g, 6), 6)
+    night <- cap_test_gtfs()
+    night$routes$route_short_name[5:6] <- c("N10", "200")
+    night <- gtfs_add_flat_fares(night, v, travel_date = day, silent = TRUE)
+    expect_equal(price(night, 5), 3.50)
+    r <- attr(night, "flat_fare_routes")
     expect_equal(r$reason[r$route_id == "6"], "excluded route number")
     expect_equal(errors(g), errors(cap_test_gtfs()))
   }

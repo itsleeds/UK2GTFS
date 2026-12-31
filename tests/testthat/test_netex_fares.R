@@ -646,24 +646,118 @@ test_that("fares can be chosen by several passenger types", {
   expect_length(netex_filter_fares(nx, user_type = c("adult", "anyone")), 2)
 })
 
-test_that("v1 records routes that lose all of their published fares", {
+# Every price of every route between every pair of its stops
+all_prices <- function(g, version) {
+  calls <- fares_route_stops(g, as.character(g$routes$route_id))
+  x <- merge(calls, calls, by = "route_id", allow.cartesian = TRUE,
+             suffixes = c("_from", "_to"))
+  if (version == 1) {
+    zone <- function(s) g$stops$zone_id[match(s, g$stops$stop_id)]
+    x$from <- zone(x$stop_id_from)
+    x$to <- zone(x$stop_id_to)
+    r <- merge(g$fare_rules, g$fare_attributes[, c("fare_id", "price")],
+               by = "fare_id")
+    x <- merge(x, r, by.x = c("route_id", "from", "to"),
+               by.y = c("route_id", "origin_id", "destination_id"),
+               allow.cartesian = TRUE)
+  } else {
+    r <- merge(g$fare_leg_rules, g$route_networks, by = "network_id",
+               allow.cartesian = TRUE)
+    r <- merge(r, g$fare_products[, c("fare_product_id", "amount")],
+               by = "fare_product_id")
+    r <- merge(r, g$stop_areas, by.x = "from_area_id", by.y = "area_id",
+               allow.cartesian = TRUE)
+    r <- merge(r, g$stop_areas, by.x = "to_area_id", by.y = "area_id",
+               allow.cartesian = TRUE, suffixes = c("_from", "_to"))
+    x <- merge(x, r, by = c("route_id", "stop_id_from", "stop_id_to"))
+    x$price <- x$amount
+  }
+  sort(unique(paste(x$route_id, x$stop_id_from, x$stop_id_to,
+                    as.numeric(x$price))))
+}
+
+test_that("v1 has the same prices as v2 where routes share stops", {
   gtfs <- make_link_gtfs()
   # X98 also calls at the stops of line 5, but in other zones
   gtfs$stop_times$stop_id[gtfs$stop_times$trip_id == "t4"] <-
     c("A1", "A2", "A3", "D4")
-  first <- make_fares("AAAA", "5", c("A1", "A2"))
-  second <- make_fares("BBBB", "X98", c("A1", "A2", "A3"))
-  second$zones$zone_id <- c("fs@1", "fs@1", "fs@2")
-  add <- function(g, nx, v = 1) {
+  first <- make_fares("AAAA", "5", c("A1", "A2", "A3"))
+  first$zones$zone_id <- c("fs@1", "fs@2", "fs@2")
+  # the same line in the other direction, with A2 in another zone
+  back <- make_fares("AAAA", "5", c("A1", "A2", "A3"), amount = 3,
+                     direction = "outbound")
+  back$zones$zone_id <- c("fs@2", "fs@2", "fs@1")
+  # zones for getting on and for getting off
+  second <- make_fares("BBBB", "X98", c("A1", "A2", "A3", "D4"), amount = 1)
+  second$zones <- data.table::data.table(
+    zone_id = c("fs@1", "fs@1", "fs@2", "fs@2"), zone_name = "Z",
+    stop_id = c("A1", "A2", "A2", "D4"))
+  nx <- list(first, back, second)
+  add <- function(g, nx, v) {
     suppressWarnings(gtfs_add_fares(g, nx, fares_version = v))
   }
-  expect_warning(gtfs_add_fares(gtfs, list(first, second)), "lost all of them")
-  out <- add(gtfs, list(first, second))
-  expect_equal(unique(out$fare_rules$route_id), "r1")
-  expect_equal(attr(out, "fares_v1_lost_routes"), "r4")
-  expect_setequal(fares_priced_routes(out, 1), c("r1", "r4"))
-  # nothing is lost on its own, or in v2
-  expect_null(attr(add(gtfs, list(second)), "fares_v1_lost_routes"))
-  expect_setequal(add(gtfs, list(first, second), 2)$fare_leg_rules$network_id,
-                  c("net_r1", "net_r4"))
+  v1 <- add(gtfs, nx, 1)
+  v2 <- add(gtfs, nx, 2)
+  want <- all_prices(v2, 2)
+  expect_true(all(c("r1 A1 A3 2", "r1 A3 A2 3", "r4 A2 A2 1", "r4 A1 D4 1") %in%
+                    want))
+  expect_equal(all_prices(v1, 1), want)
+  # zones are stops, and stops that no fare uses have none
+  expect_true(all(stats::na.omit(v1$stops$zone_id) %in% gtfs$stops$stop_id))
+  expect_true(is.na(v1$stops$zone_id[v1$stops$stop_id == "B1"]))
+
+  # the same if the files are added one at a time
+  one <- Reduce(function(g, x) add(g, list(x), 1), nx, gtfs)
+  expect_equal(all_prices(one, 1), want)
+
+  # stops with the same fares share a zone
+  alike <- add(gtfs, list(first), 1)$stops
+  expect_equal(alike$zone_id[match(c("A1", "A2", "A3"), alike$stop_id)],
+               c("A1", "A2", "A2"))
+})
+
+test_that("v1 keeps the zones and rules of other sources", {
+  gtfs <- make_link_gtfs()
+  gtfs$stops$zone_id <- NA_character_
+  gtfs$stops$zone_id[gtfs$stops$stop_id %in% c("A1", "A2")] <- "old"
+  gtfs$stops$zone_id[gtfs$stops$stop_id %in% c("Z1", "Z2")] <- "rail"
+  gtfs$fare_attributes <- data.table::data.table(
+    fare_id = "f", price = 9, currency_type = "GBP", payment_method = 0L,
+    transfers = 0L)
+  gtfs$fare_rules <- data.table::data.table(
+    fare_id = "f", route_id = c("r1", "r5"), origin_id = c("old", "rail"),
+    destination_id = c("old", "rail"))
+  nx <- list(make_fares("AAAA", "5", c("A1", "A2")))
+  out <- suppressWarnings(gtfs_add_fares(gtfs, nx))
+  expect_equal(out$stops$zone_id[out$stops$stop_id %in% c("Z1", "Z2")],
+               c("rail", "rail"))
+  expect_equal(setdiff(all_prices(out, 1), all_prices(gtfs, 1)), "r1 A1 A2 2")
+  expect_length(setdiff(all_prices(gtfs, 1), all_prices(out, 1)), 0)
+
+  gtfs$fare_rules$contains_id <- "old"
+  expect_error(suppressWarnings(gtfs_add_fares(gtfs, nx)), "contains_id")
+})
+
+test_that("stops that the fares files leave out can use the nearest listed stop", {
+  gtfs <- make_link_gtfs()
+  km <- 1 / 111.195
+  gtfs$stops$stop_lat <- 55
+  gtfs$stops$stop_lon <- -4
+  # A3 is 300 m from A2, and A1 is 5 km from both
+  at <- match(c("A1", "A2", "A3"), gtfs$stops$stop_id)
+  gtfs$stops$stop_lat[at] <- 56 + c(0, 5, 5.3) * km
+  nx <- list(make_fares("AAAA", "5", c("A1", "A2")))
+  for (v in 1:2) {
+    add <- function(...) {
+      suppressWarnings(gtfs_add_fares(gtfs, nx, fares_version = v, ...))
+    }
+    expect_equal(all_prices(add(), v), "r1 A1 A2 2")
+    expect_equal(all_prices(add(near_m = 200), v), "r1 A1 A2 2")
+    expect_equal(all_prices(add(near_m = 400), v), c("r1 A1 A2 2", "r1 A1 A3 2"))
+  }
+  # a stop in another file of the route is listed, so it is left alone
+  nx <- list(nx[[1]], make_fares("AAAA", "5", c("A3", "A1"), amount = 5,
+                                 direction = "outbound"))
+  out <- suppressWarnings(gtfs_add_fares(gtfs, nx, near_m = 400))
+  expect_false("r1 A1 A3 2" %in% all_prices(out, 1))
 })

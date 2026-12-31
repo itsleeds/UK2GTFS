@@ -10,13 +10,17 @@
   First Glasgow, the Glasgow Subway, Cardiff Bus and Newport Bus. See the *Adding
   Fares* vignette.
 * New `gtfs_estimate_fares()` is a separate fallback for bus routes in Scotland
-  and Wales that have no actual fare. It prices them by straight-line distance.
-  No other function calls it, routes that have a fare are not changed, and the
+  and Wales that have no actual fare. It prices them, and stop pairs without a fare on
+  other routes, by straight-line distance.
+  No other function calls it, actual fares are not changed, and the
   ids and names of its fares say that they are estimates. `bus_distance_fares()`
   has the prices by distance and their errors, and First Cymru's published ones.
-* `gtfs_add_fares(fares_version = 1)` now warns when a route loses all of its
-  published fares because v1 allows one zone per stop, and records those routes.
-  `gtfs_estimate_fares()` and `gtfs_add_flat_fares()` do not price them.
+* `gtfs_add_fares(fares_version = 1)` no longer loses the fares of routes that
+  share stops. Stops are regrouped into zones small enough to fit every route's
+  fares, so v1 now has the same prices as v2. `fare_rules` is longer, and
+  `zone_id`s are now `stop_id`s.
+* `gtfs_add_fares()` has a new argument, `near_m`, to price stops that the fares
+  files leave out like the nearest listed stop.
 * `ATOC_shapes()`, and so `atoc2gtfs(shapes = TRUE)`, no longer leaves out most
   shapes. The first call of a trip has no line leading to it, which was taken to
   mean that the trip could not be routed, so the trip was skipped.
