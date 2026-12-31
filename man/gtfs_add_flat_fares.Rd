@@ -41,7 +41,9 @@ presets in \code{\link[=bus_flat_fares]{bus_flat_fares()}} are for Scotland and 
 }
 \details{
 Routes that already have fares keep them, so add the published fares
-with \code{\link[=gtfs_add_fares]{gtfs_add_fares()}} first. A route is priced when its operator is in
+with \code{\link[=gtfs_add_fares]{gtfs_add_fares()}} first. That is so even if the published fares are
+only for some of the route's stops: the other trips stay without a fare. A
+route is priced when its operator is in
 \code{fares}, its number is not excluded and all its stops are in the area of
 the fare. A route that is only partly in the area is left without a fare,
 which GTFS defines as unknown, not free.
