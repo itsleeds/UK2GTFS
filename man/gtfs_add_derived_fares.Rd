@@ -41,7 +41,7 @@ the GTFS object with fares added. The attribute
 An optional step for an operator that publishes a discounted single, such as a
 half-price one for job seekers, for more stops than its adult single. Adds the
 discounted fare multiplied by \code{factor} as an adult single, only between stops
-that have no fare yet.
+that have no fare yet, on the routes of the operators in \code{netex_list}.
 }
 \details{
 \strong{These are not published adult fares.} Use this only where you know the

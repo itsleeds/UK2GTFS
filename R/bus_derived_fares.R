@@ -3,7 +3,7 @@
 #' An optional step for an operator that publishes a discounted single, such as a
 #' half-price one for job seekers, for more stops than its adult single. Adds the
 #' discounted fare multiplied by `factor` as an adult single, only between stops
-#' that have no fare yet.
+#' that have no fare yet, on the routes of the operators in `netex_list`.
 #'
 #' @details
 #' **These are not published adult fares.** Use this only where you know the
@@ -95,6 +95,12 @@ gtfs_add_derived_fares <- function(gtfs,
       g, scaled, fares_version = v, latest = FALSE, near_m = near_m)))
   }
 
+  # a fares file can match another operator's route with the same line and
+  # stops, but nothing shows that it has the same discount
+  noc <- unique(unlist(lapply(netex_list, function(x) {
+    c(x$meta$operator_noc, x$lines$operator_noc)
+  })))
+  own <- as.character(gtfs$routes$route_id)[tfl_operator_code(gtfs) %in% noc]
   report <- list()
   for (v in sort(unique(fares_version))) {
     out <- if (v == 1) {
@@ -102,11 +108,12 @@ gtfs_add_derived_fares <- function(gtfs,
       # so give them another id for now
       now <- "_adult_single_derived_"
       old <- "_adult_single_derived-before_"
-      out <- derived_fares_v1(gtfs, add(derived_rename_v1(gtfs, now, old), 1))
+      out <- derived_fares_v1(gtfs, add(derived_rename_v1(gtfs, now, old), 1),
+                              own)
       out$gtfs <- derived_rename_v1(out$gtfs, old, now)
       out
     } else {
-      derived_fares_v2(gtfs, add(fares_strip_v2(gtfs), 2))
+      derived_fares_v2(gtfs, add(fares_strip_v2(gtfs), 2), own)
     }
     gtfs <- out$gtfs
     report[[as.character(v)]] <- data.table::data.table(
@@ -154,9 +161,10 @@ fares_strip_v2 <- function(gtfs) {
 #' Keep derived GTFS v1 fares only where there is no other fare
 #' @param gtfs GTFS object
 #' @param new the same with the derived fares added
+#' @param own route_ids that may be given derived fares
 #' @return list of gtfs, and route_id of the routes that keep some
 #' @noRd
-derived_fares_v1 <- function(gtfs, new) {
+derived_fares_v1 <- function(gtfs, new, own) {
   r <- data.table::as.data.table(new$fare_rules)
   derived <- grepl("_adult_single_derived_", r$fare_id, fixed = TRUE)
   if (!any(derived)) return(list(gtfs = gtfs, route_id = character()))
@@ -165,9 +173,13 @@ derived_fares_v1 <- function(gtfs, new) {
     is.na(fares_blank_na(r$destination_id))
   price <- new$fare_attributes$price[match(r$fare_id,
                                            new$fare_attributes$fare_id)]
+  calls <- fares_route_stops(new, intersect(own, r$route_id[derived]))
+  calls$zone <- new$stops$zone_id[match(calls$stop_id,
+                                        as.character(new$stops$stop_id))]
   # a discounted fare for the whole route is not used: it could not be limited
   # to the pairs without a fare
   ok <- derived & !whole & !key %in% key[!derived] &
+    key %in% distance_served_pairs(new, calls) &
     !r$route_id %in% r$route_id[!derived & whole]
   # the cheapest, if there are several
   at <- which(ok)[order(price[ok])]
@@ -185,14 +197,16 @@ derived_fares_v1 <- function(gtfs, new) {
 #' Add derived GTFS Fares v2 fares where there is no other fare
 #' @param gtfs GTFS object
 #' @param new GTFS object with the derived fares and no others
+#' @param own route_ids that may be given derived fares
 #' @return list of gtfs, and route_id of the routes that get some
 #' @noRd
-derived_fares_v2 <- function(gtfs, new) {
+derived_fares_v2 <- function(gtfs, new, own) {
   none <- list(gtfs = gtfs, route_id = character())
   priced <- fares_priced_routes(gtfs, 2)
   routes <- intersect(distance_gap_routes(new, 2),
                       c(distance_gap_routes(gtfs, 2),
                         setdiff(as.character(gtfs$routes$route_id), priced)))
+  routes <- intersect(routes, own)
   if (length(routes) == 0) return(none)
   calls <- fares_route_stops(gtfs, routes)
 

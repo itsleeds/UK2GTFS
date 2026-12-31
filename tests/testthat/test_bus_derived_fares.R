@@ -118,6 +118,13 @@ test_that("a route with a flat fare, or a flat discounted fare, is left alone", 
     expect_warning(gtfs_add_derived_fares(g, half, 2, v, silent = TRUE),
                    "No stop pairs")
   }
+  # another operator's route with the same line and stops
+  g <- derived_gtfs()
+  g$agency <- rbind(g$agency, data.table::data.table(
+    agency_id = "XX", agency_name = "Two", agency_noc = "BBBB"))
+  g$routes$agency_id[3] <- "XX"
+  expect_warning(gtfs_add_derived_fares(g, half, 2, 1:2, silent = TRUE),
+                 "No stop pairs")
   # fares that have not started are used, but not silently
   expect_message(gtfs_add_derived_fares(derived_gtfs(), half, 2, 1,
                                         travel_date = "2025-10-01"),
